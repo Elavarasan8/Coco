@@ -46,6 +46,7 @@ export function App() {
   const [flash, setFlash] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [formKey, setFormKey] = useState(0);
+  const [payDays, setPayDays] = useState<10 | 15>(10);
 
   const t = (key: string, vars?: Record<string, string | number>) => translate(lang, key, vars);
   const mark = logoSrc(logo);
@@ -249,6 +250,8 @@ export function App() {
         setFlash(null);
         await refreshBook().catch(() => undefined);
       },
+      payDays,
+      setPayDays,
       signOut: () => {
         void releaseLock();
         endSession().catch(() => undefined);
@@ -260,7 +263,7 @@ export function App() {
         window.scrollTo(0, 0);
       },
     };
-  }, [lang, book, cat, day, tab, segs, detail, sheet, explain, heroMonths, span, mapFarm, mapCluster, q, look, logo, theme, mark, stack, lock, flash, notice, formKey]);
+  }, [lang, book, cat, day, tab, segs, detail, sheet, explain, heroMonths, span, mapFarm, mapCluster, q, look, logo, theme, mark, stack, lock, flash, notice, formKey, payDays]);
 
   let crumb = "";
   if (book && cat) {

@@ -330,6 +330,25 @@ export function saveHarvestLine(cycle: number, version: number, body: { farm_id:
   });
 }
 
+export function saveAttendance(workerId: string, days: { date: string; absent: number }[]) {
+  return call<{ worker_id: string; days: number }>("/workers/" + workerId + "/attendance", {
+    method: "PUT",
+    body: JSON.stringify({ days }),
+  });
+}
+
+export function saveAdvanceMode(mode: "deduct" | "carry") {
+  return call<{ mode: string }>("/pay-runs/advance-mode", { method: "PUT", body: JSON.stringify({ mode }) });
+}
+
+export function postPayRun(days: number, method: "bank" | "cash") {
+  return call<{ gross_paise: number; net_paise: number; method: string }>("/pay-runs", {
+    method: "POST",
+    headers: { "Idempotency-Key": crypto.randomUUID() },
+    body: JSON.stringify({ days, method }),
+  });
+}
+
 export function saveLoad(agreementId: string, version: number, body: { truck_no: string; marks: number; count: number; advance_paise: number; loaded_on: string }) {
   return call<{ version: number; price_paise: number; count: number }>("/agreements/" + agreementId + "/loads", {
     method: "POST",

@@ -11,7 +11,7 @@ export type Segs = {
 };
 export type Detail = null | { kind: "farm" | "farmer" | "slip" | "buyer"; id: string };
 export type SheetName = null | "more" | "settings" | "alerts" | "explain";
-export type LockScope = "farm" | "harvest" | "buyer";
+export type LockScope = "farm" | "harvest" | "buyer" | "pay";
 
 export interface HeldLock {
   id: string;
@@ -65,6 +65,8 @@ export interface Phone {
   cancelDraft: () => void;
   afterSave: (kind: string) => Promise<void>;
   failSave: (error: unknown) => Promise<void>;
+  payDays: 10 | 15;
+  setPayDays: (days: 10 | 15) => void;
 }
 
 const Ctx = createContext<Phone | null>(null);

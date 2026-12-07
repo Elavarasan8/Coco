@@ -1094,6 +1094,57 @@ def post_trees_condition(con, user, farm_id: str, body: dict) -> tuple[int, dict
         }
 
 
+def put_attendance(con, user, worker_id: str, body: dict) -> tuple[int, dict]:
+    """Save the open attendance draft. Marks do not post wages."""
+    days = body.get("days")
+    if not isinstance(days, list) or not days:
+        raise ApiError(422, "k.need")
+    parsed: list[tuple[str, int]] = []
+    for item in days:
+        if not isinstance(item, dict):
+            raise ApiError(422, "k.need")
+        parsed.append((iso_date(item.get("date")), 1 if item.get("absent") else 0))
+    with transaction(con):
+        lock = open_lock(con, user, "pay")
+        worker = con.execute(
+            "SELECT id FROM worker WHERE id = ? AND business_id = ?",
+            (worker_id, user["business_id"]),
+        ).fetchone()
+        if worker is None:
+            raise ApiError(404, "not_found")
+        stamp = now_iso()
+        for day, absent in parsed:
+            existing = con.execute(
+                "SELECT id, absent FROM attendance_day WHERE worker_id = ? AND day = ?",
+                (worker_id, day),
+            ).fetchone()
+            if absent:
+                if existing is None:
+                    con.execute(
+                        """
+                        INSERT INTO attendance_day (
+                          id, business_id, worker_id, day, absent,
+                          created_by, updated_by, created_at, updated_at
+                        ) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)
+                        """,
+                        (new_id("ad"), user["business_id"], worker_id, day, user["id"], user["id"], stamp, stamp),
+                    )
+                elif not int(existing["absent"]):
+                    con.execute(
+                        """
+                        UPDATE attendance_day
+                        SET absent = 1, version = version + 1, updated_at = ?, updated_by = ?
+                        WHERE id = ?
+                        """,
+                        (stamp, user["id"], existing["id"]),
+                    )
+            elif existing is not None:
+                con.execute("DELETE FROM attendance_day WHERE id = ?", (existing["id"],))
+        audit(con, user, "update", "attendance_day", worker_id, None, None, {"days": [{"date": day, "absent": absent} for day, absent in parsed]})
+        release_lock(con, user, lock["id"], "unlock")
+        return 200, {"worker_id": worker_id, "days": len(parsed)}
+
+
 def post_pay_run(con, user, body: dict, headers: dict, path: str) -> tuple[int, dict]:
     require_owner(user)
     key = require_key(headers)
@@ -1795,6 +1846,10 @@ def route(con: sqlite3.Connection, method: str, path: str, headers: dict, body: 
 
     if method == "PATCH" and len(parts) == 2 and parts[0] == "workers":
         status, payload = patch_worker_rate(con, user, parts[1], body, headers)
+        return status, extra, payload
+
+    if method == "PUT" and len(parts) == 3 and parts[0] == "workers" and parts[2] == "attendance":
+        status, payload = put_attendance(con, user, parts[1], body)
         return status, extra, payload
 
     if method == "GET" and parts == ["regions"]:

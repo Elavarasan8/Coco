@@ -18,6 +18,8 @@ export default defineConfig({
       "/agreements": api,
       "/loads": api,
       "/harvest-lines": api,
+      "/workers": api,
+      "/pay-runs": api,
     },
   },
   preview: {
@@ -33,6 +35,8 @@ export default defineConfig({
       "/agreements": api,
       "/loads": api,
       "/harvest-lines": api,
+      "/workers": api,
+      "/pay-runs": api,
     },
   },
 });

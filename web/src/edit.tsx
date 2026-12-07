@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ApiFail, saveHarvestLine, saveInstallment, saveLoad } from "./api";
+import { ApiFail, postPayRun, saveAdvanceMode, saveAttendance, saveHarvestLine, saveInstallment, saveLoad } from "./api";
 import { rupeePaise, toIso } from "./format";
 import { usePhone } from "./phone";
 
@@ -19,7 +19,7 @@ export function EditingBand() {
   );
 }
 
-export function HeaderLock({ scope, subject }: { scope: "farm" | "harvest" | "buyer"; subject: Record<string, string | number> }) {
+export function HeaderLock({ scope, subject }: { scope: "farm" | "harvest" | "buyer" | "pay"; subject: Record<string, string | number> }) {
   const { t, lock, beginEdit, finishEdit } = usePhone();
   const held = lock?.scope === scope && Object.entries(subject).every(([key, value]) => lock.subject[key] === value);
   if (held) return <button className="btn" type="button" onClick={finishEdit}><span>{t("v2.done")}</span></button>;
@@ -163,5 +163,112 @@ export function LoadForm({ agreementId, price }: { agreementId: string; price: s
         <button className="back" type="button" onClick={() => { setError(""); cancelDraft(); }}>{t("k.cancel")}</button>
       </form>
     </article>
+  );
+}
+
+export function PayRunForm() {
+  const { t, lock, book, cat, payDays, setPayDays, afterSave, failSave } = usePhone();
+  const [error, setError] = useState("");
+  const [method, setMethod] = useState<"bank" | "cash">("cash");
+  if (!lock || lock.scope !== "pay") return null;
+  const openAdv = cat.advances.filter((row) => row.open);
+  const carry = openAdv.length > 0 && openAdv.every((row) => row.mode === "carry");
+  const run = payDays === 15 ? book.pay_run_15 : book.pay_run;
+  const named = openAdv.length === 1 ? cat.workers.find((worker) => worker.id === openAdv[0].worker_id) : null;
+  const advLabel = named ? named.name : t("k.openAdvances");
+  const applyMode = (mode: "deduct" | "carry") => {
+    if ((mode === "carry") === carry) return;
+    setError("");
+    saveAdvanceMode(mode)
+      .then(() => afterSave("advance"))
+      .catch(async (err: unknown) => {
+        if (err instanceof ApiFail && err.status === 409) { await failSave(err); return; }
+        setError(err instanceof ApiFail ? err.payload.error || "k.need" : "k.need");
+      });
+  };
+  return (
+    <article className="thick" id="pay-run-edit">
+      <h3>{t("v3.payRun")}</h3>
+      {note(error, null, "pay", t)}
+      <p className="kicker">{t("k.period")}</p>
+      <div className="seg full" role="group" aria-label={t("k.period")}>
+        <button type="button" aria-pressed={payDays === 10} onClick={() => setPayDays(10)}>10 {t("k.days")}</button>
+        <button type="button" aria-pressed={payDays === 15} onClick={() => setPayDays(15)}>15 {t("k.days")}</button>
+      </div>
+      {openAdv.length ? (
+        <>
+          <p className="kicker">{advLabel}</p>
+          <div className="seg full" role="group" aria-label={advLabel}>
+            <button type="button" aria-pressed={!carry} onClick={() => applyMode("deduct")}>{t("k.deduct")}</button>
+            <button type="button" aria-pressed={carry} onClick={() => applyMode("carry")}>{t("k.carry")}</button>
+          </div>
+        </>
+      ) : <p className="caption">{t("cap.wageNone")}</p>}
+      {run.posted ? null : (
+        <form className="form" autoComplete="off" onSubmit={(event) => {
+          event.preventDefault();
+          setError("");
+          postPayRun(payDays, method)
+            .then(() => afterSave("pay"))
+            .catch(async (err: unknown) => {
+              if (err instanceof ApiFail && err.status === 409) { await failSave(err); return; }
+              setError(err instanceof ApiFail ? err.payload.error || "k.need" : "k.need");
+            });
+        }}>
+          <label><span>{t("k.method")}</span>
+            <select name="method" value={method} onChange={(event) => setMethod(event.target.value === "bank" ? "bank" : "cash")}>
+              <option value="cash">{t("method.By hand")}</option>
+              <option value="bank">{t("method.Bank")}</option>
+            </select>
+          </label>
+          <button className="primary" type="submit">{t("kind.Settlement")}</button>
+        </form>
+      )}
+    </article>
+  );
+}
+
+export function AttendEditor({ workerId, dates }: { workerId: string; dates: string[] }) {
+  const { t, cat, lock, cancelDraft, afterSave, failSave } = usePhone();
+  const [error, setError] = useState("");
+  const [marks, setMarks] = useState<Record<string, boolean>>(() => {
+    const next: Record<string, boolean> = {};
+    dates.forEach((day) => {
+      next[day] = cat.attendance.some((item) => item.worker_id === workerId && item.day === day && item.absent);
+    });
+    return next;
+  });
+  if (!lock || lock.scope !== "pay") return null;
+  const present = dates.filter((day) => !marks[day]).length;
+  return (
+    <div className="attend">
+      <div className="hd"><span>{present} {t("k.of")} {dates.length}</span></div>
+      <div className="days">
+        {dates.map((day) => {
+          const absent = Boolean(marks[day]);
+          return (
+            <button
+              key={day}
+              type="button"
+              className={"day" + (absent ? " abs" : "")}
+              aria-pressed={absent}
+              aria-label={day + " " + (absent ? t("k.absent") : t("k.present"))}
+              onClick={() => setMarks((current) => ({ ...current, [day]: !current[day] }))}
+            >{Number(day.slice(8))}</button>
+          );
+        })}
+      </div>
+      {note(error, null, "attendance", t)}
+      <button className="primary" type="button" onClick={() => {
+        setError("");
+        saveAttendance(workerId, dates.map((day) => ({ date: day, absent: marks[day] ? 1 : 0 })))
+          .then(() => afterSave("attendance"))
+          .catch(async (err: unknown) => {
+            if (err instanceof ApiFail && err.status === 409) { await failSave(err); return; }
+            setError(err instanceof ApiFail ? err.payload.error || "k.need" : "k.need");
+          });
+      }}>{t("k.save")}</button>
+      <button className="back" type="button" onClick={() => { setError(""); cancelDraft(); }}>{t("k.cancel")}</button>
+    </div>
   );
 }

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { usePhone } from "./phone";
-import { EditingBand, HarvestForm, HeaderLock, LoadForm, PaymentForm } from "./edit";
+import { AttendEditor, EditingBand, HarvestForm, HeaderLock, LoadForm, PaymentForm, PayRunForm } from "./edit";
 import { LineChart } from "./chart";
 import { Ic, truckSrc } from "./icons";
 import { Av, BarRow, Card, Initial, Kpi, Li, Note, Path, Phead, Pill, Row, Rows, Seg, Sms, Sum, Tag, Utabs } from "./ui";
@@ -612,22 +612,27 @@ function FarmerPage({ id }: { id: string }) {
   );
 }
 
-function PayHead() {
+function PayHead({ acts }: { acts?: ReactNode }) {
   const { t } = usePhone();
-  return <><Phead title={t("tab.pay")} lede={t("nav.pay")} /><Utabs tab="pay" list={["workers", "truck"]} /></>;
+  return <><Phead title={t("tab.pay")} lede={t("nav.pay")} acts={acts} /><Utabs tab="pay" list={["workers", "truck"]} /></>;
 }
 
 function PayPage() {
-  const { book, cat, t, open } = usePhone();
-  const run = book.pay_run;
+  const { book, cat, t, open, lock, payDays, flash } = usePhone();
+  const run = payDays === 15 ? book.pay_run_15 : book.pay_run;
   const openAdv = cat.advances.filter((row) => row.open);
   const carry = openAdv.length > 0 && openAdv.every((row) => row.mode === "carry");
   const dates = eachDay(run.start, run.end);
+  const range = payDays === 15 ? t("range15") : t("range10");
+  const editing = lock?.scope === "pay";
   return (
     <>
-      <PayHead />
-      <Kpi className="lime wide" icon="workers" label={t("k.settlement") + " · " + t("range10")} value={rupees(run.net_paise)} sub={t("cap.november")} />
-      <Note>10 {t("k.days")} · {t("range10")}{openAdv.length ? " · " + (carry ? t("k.carry") : t("k.deduct")) : ""}</Note>
+      {editing ? <EditingBand /> : null}
+      <PayHead acts={<HeaderLock scope="pay" subject={{}} />} />
+      {editing ? <PayRunForm /> : null}
+      {flash === "advance" || flash === "pay" ? <p className="saved">{t("k.saved")}</p> : null}
+      <Kpi className="lime wide" icon="workers" label={t("k.settlement") + " · " + range} value={rupees(run.net_paise)} sub={run.posted ? t("k.postedNet") : t("cap.november")} />
+      <Note>{payDays} {t("k.days")} · {range}{openAdv.length ? " · " + (carry ? t("k.carry") : t("k.deduct")) : ""} · {t("cap.table", { amt: rupees(book.wages_paise) })}</Note>
       <Card id="pay-run" title={t("k.thisRun")}>
         <Sum>
           <Li label={t("k.gross")} value={rupees(run.gross_paise)} />
@@ -645,7 +650,7 @@ function PayPage() {
                 lead={<Initial name={worker.name} />}
                 title={<>{worker.name}{advance ? <Tag className="bad">{t("k.advance")} {rupees(advance.amount_paise)}</Tag> : null}</>}
                 sub={[
-                  t(roleKey(worker.role)) + " · " + t(genderKey(worker.gender)) + " · " + (worker.pay_basis === "tree" ? (worker.qty_10 || 0) + " " + t("k.treesWord") + " × " + plainRate(worker.rate_paise || 0) : row.present_days + " " + t("k.dayMany") + " × " + plainRate(worker.rate_paise || 0)),
+                  t(roleKey(worker.role)) + " · " + t(genderKey(worker.gender)) + " · " + (worker.pay_basis === "tree" ? ((payDays === 15 ? worker.qty_15 : worker.qty_10) || 0) + " " + t("k.treesWord") + " × " + plainRate(worker.rate_paise || 0) : row.present_days + " " + t("k.dayMany") + " × " + plainRate(worker.rate_paise || 0)),
                   t("k.attendance") + " " + row.present_days + " " + t("k.of") + " " + dates.length + " · " + t("k.employee360"),
                 ]}
                 amt={rupees(row.net_paise)}
@@ -657,7 +662,7 @@ function PayPage() {
           })}
         </Rows>
       </Card>
-      <Card title={t("k.attendance")} sub={t("range10")}>
+      <Card title={t("k.attendance")} sub={range}>
         <p className="legend"><span><i className="pre" />{t("k.present")}</span><span><i className="abs" />{t("k.absent")}</span></p>
         {cat.workers.map((worker) => {
           const row = run.rows.find((item) => item.worker_id === worker.id);
@@ -671,7 +676,7 @@ function PayPage() {
                   return <span key={day} className={"day" + (absent ? " abs" : "")} aria-label={showDate(day) + " " + (absent ? t("k.absent") : t("k.present"))}>{Number(day.slice(8))}</span>;
                 })}
               </div>
-              <p className="caption">{worker.pay_basis === "tree" ? t("k.attendBeside", { n: worker.qty_10 || 0 }) : t("k.attendDays", { n: present })}</p>
+              <p className="caption">{worker.pay_basis === "tree" ? t("k.attendBeside", { n: (payDays === 15 ? worker.qty_15 : worker.qty_10) || 0 }) : t("k.attendDays", { n: present })}</p>
             </div>
           );
         })}
@@ -695,21 +700,29 @@ function PayPage() {
 }
 
 function SlipPage({ id }: { id: string }) {
-  const { book, cat, t } = usePhone();
+  const { book, cat, t, lock, payDays, flash, formKey } = usePhone();
+  const run = payDays === 15 ? book.pay_run_15 : book.pay_run;
   const worker = cat.workers.find((item) => item.id === id);
-  const row = book.pay_run.rows.find((item) => item.worker_id === id);
+  const row = run.rows.find((item) => item.worker_id === id);
   if (!worker || !row) return null;
   const advance = cat.advances.find((item) => item.worker_id === id && item.open);
-  const dates = eachDay(book.pay_run.start, book.pay_run.end);
+  const dates = eachDay(run.start, run.end);
+  const range = payDays === 15 ? t("range15") : t("range10");
   const past = cat.settlements.filter((item) => item.worker_id === id);
   const posted = past.reduce((sum, item) => sum + item.net_paise, 0);
+  const climbed = past.reduce((sum, item) => sum + item.qty, 0);
+  const nuts = past.reduce((sum, item) => sum + item.nuts, 0);
+  const gross = past.reduce((sum, item) => sum + item.gross_paise, 0);
+  const perNut = nuts ? Math.round(gross / nuts) : 0;
+  const editing = lock?.scope === "pay";
   let advanceLine = t("k.none");
   if (advance && advance.mode === "carry") advanceLine = rupees(advance.amount_paise) + " · " + t("k.carried");
   if (advance && advance.mode !== "carry") advanceLine = "− " + rupees(advance.amount_paise) + " · " + t("k.deducted");
   return (
     <>
-      <Phead back kicker={t("k.employee360")} title={worker.name} lede={t(roleKey(worker.role)) + " · " + t(genderKey(worker.gender)) + " · " + plainRate(worker.rate_paise || 0) + " " + (worker.pay_basis === "tree" ? t("k.perTree") : t("k.perDay"))} />
-      <Kpi className="lime wide" icon="wallet" label={t("k.net") + " · " + t("k.thisRun")} value={rupees(row.net_paise)} sub={t("slip.period", { range: t("range10"), days: 10 })} />
+      {editing ? <EditingBand /> : null}
+      <Phead back kicker={t("k.employee360")} title={worker.name} lede={t(roleKey(worker.role)) + " · " + t(genderKey(worker.gender)) + " · " + plainRate(worker.rate_paise || 0) + " " + (worker.pay_basis === "tree" ? t("k.perTree") : t("k.perDay"))} acts={<HeaderLock scope="pay" subject={{}} />} />
+      <Kpi className="lime wide" icon="wallet" label={t("k.net") + " · " + t("k.thisRun")} value={rupees(row.net_paise)} sub={t("slip.period", { range, days: payDays })} />
       <Card id="pay-slip">
         <Sum>
           <Li label={t("k.thisRun")} value={rupees(row.gross_paise)} />
@@ -720,16 +733,20 @@ function SlipPage({ id }: { id: string }) {
       </Card>
       <Sms phone={worker.phone} message={t("sms.pay", { name: worker.name, amount: rupees(row.net_paise) })} />
       <Card title={t("k.invoice")}><Path invoice={"slip:" + worker.id} /></Card>
-      <Card title={t("k.attendance")} sub={t("range10")}>
-        <div className="attend">
-          <div className="hd"><strong>{worker.name}</strong><span>{row.present_days} {t("k.of")} {dates.length}</span></div>
-          <div className="days">
-            {dates.map((day) => {
-              const absent = cat.attendance.some((item) => item.worker_id === worker.id && item.day === day && item.absent);
-              return <span key={day} className={"day" + (absent ? " abs" : "")}>{Number(day.slice(8))}</span>;
-            })}
+      <Card title={t("k.attendance")} sub={range}>
+        {flash === "attendance" ? <p className="saved">{t("k.saved")}</p> : null}
+        {editing ? <AttendEditor key={formKey} workerId={worker.id} dates={dates} /> : (
+          <div className="attend">
+            <div className="hd"><strong>{worker.name}</strong><span>{row.present_days} {t("k.of")} {dates.length}</span></div>
+            <div className="days">
+              {dates.map((day) => {
+                const absent = cat.attendance.some((item) => item.worker_id === worker.id && item.day === day && item.absent);
+                return <span key={day} className={"day" + (absent ? " abs" : "")}>{Number(day.slice(8))}</span>;
+              })}
+            </div>
+            <p className="caption">{worker.pay_basis === "tree" ? t("k.attendBeside", { n: (payDays === 15 ? worker.qty_15 : worker.qty_10) || 0 }) : t("k.attendDays", { n: row.present_days })}</p>
           </div>
-        </div>
+        )}
       </Card>
       <Card title={t("v3.past")} sub={t("cap.past")}>
         <Sum>
@@ -737,6 +754,11 @@ function SlipPage({ id }: { id: string }) {
           <Li label={t("k.postedNet")} value={rupees(posted)} kind="sum" />
           {advance ? <Li label={t("k.given") + " " + showDate(advance.given_on) + " · " + t("k.stillOpen")} value={rupees(advance.amount_paise)} kind="aside" /> : null}
         </Sum>
+      </Card>
+      <Card title={t("k.performance")}>
+        <p className="note">{t(worker.pay_basis === "tree" ? "perf.trees" : "perf.days", { n: num(climbed), nuts: num(nuts) })}</p>
+        <p className="note">{t("owner.row.wagePerNut")} · {worker.name} · {rupeesDec(perNut)}</p>
+        <p className="note">{t("owner.row.climberFarm")} · {t("k.none")}</p>
       </Card>
     </>
   );

@@ -67,14 +67,29 @@ export function App() {
   }, [book]);
 
   useLayoutEffect(() => {
-    const tabs = document.getElementById("tabs");
-    const ind = document.getElementById("tab-ind");
-    if (!tabs || !ind) return;
+    const mq = window.matchMedia("(min-width: 960px)");
+    const apply = () => document.documentElement.classList.toggle("desk-app", mq.matches);
+    apply();
+    mq.addEventListener("change", apply);
+    return () => mq.removeEventListener("change", apply);
+  }, []);
+
+  useLayoutEffect(() => {
     const key = sheet === "more" ? "more" : detail ? (detail.kind === "slip" ? "pay" : detail.kind === "buyer" ? "buyers" : "farms") : tab;
-    const btn = tabs.querySelector(`[data-tab="${key}"]`) as HTMLElement | null;
-    if (!btn) return;
-    ind.style.width = btn.offsetWidth + "px";
-    ind.style.transform = "translateX(" + btn.offsetLeft + "px)";
+    function measure() {
+      const top = document.getElementById("top");
+      if (top && top.offsetHeight) document.documentElement.style.setProperty("--top", top.offsetHeight + "px");
+      const tabs = document.getElementById("tabs");
+      const ind = document.getElementById("tab-ind");
+      if (!tabs || !ind) return;
+      const btn = tabs.querySelector(`[data-tab="${key}"]`) as HTMLElement | null;
+      if (!btn) return;
+      ind.style.width = btn.offsetWidth + "px";
+      ind.style.transform = "translateX(" + btn.offsetLeft + "px)";
+    }
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
   });
 
   async function enter(kind: "sample" | "form") {
@@ -196,6 +211,7 @@ export function App() {
     else crumb = t("seg." + segs[tab]);
   }
   const tabKey = sheet === "more" ? "more" : detail ? (detail.kind === "slip" ? "pay" : detail.kind === "buyer" ? "buyers" : "farms") : tab;
+  const pageKey = detail ? detail.kind : tab + ":" + segs[tab];
 
   return (
     <LanguageProvider lang={lang}>
@@ -257,10 +273,14 @@ export function App() {
               <button className="rb" type="button" id="find" aria-label={t("v2.search")} onClick={() => phone.openSheet("more")}><Ic name="search" /></button>
               <button className="rb" type="button" id="gear" aria-label={t("v3.settings")} onClick={() => phone.openSheet("settings")}><Ic name="gear" /></button>
             </header>
-            <main id="view" tabIndex={-1}>
+            <main id="view" data-page={pageKey} tabIndex={-1}>
               <Screen />
             </main>
             <nav id="tabs" aria-label="Sections">
+              <div className="side-brand">
+                <span className="mark-wrap"><img src={mark} alt="" /></span>
+                <span className="word">{t("v4.appName")}</span>
+              </div>
               <span className="tab-ind" id="tab-ind" aria-hidden="true" />
               {(["home", "farms", "pay", "buyers", "more"] as const).map((name) => (
                 <button

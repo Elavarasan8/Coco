@@ -835,7 +835,7 @@ function BuyerPage({ id }: { id: string }) {
               <div className="hot"><small>{t("k.balance")}</small><strong>{rupees(sales - advance)}</strong></div>
             </div>
             <Note>{t("cap.marks")}</Note>
-            <Path invoice={agreement.id} />
+            <Path invoice={agreement.id} state={agreement.loads.length ? (sales - advance <= 0 ? "paid" : "sent") : "estimate"} />
           </Card>
         );
       })}
@@ -860,7 +860,7 @@ function MarketPage() {
     <>
       <BuyersHead />
       <Kpi className="lime wide" explain="buyer" icon="market" label={t("v2.getFrom")} value={rupees(book.buyer_balance_paise)} tone="ok" />
-      <Card title={t("owner.insight.market")} sub={t("owner.ins.market", { avg: plainRate(avg), mkt: plainRate(market) })}>
+      <Card title={t("owner.insight.market")} sub={t("owner.ins.market", { avg: String(Math.round(avg / 100)), mkt: String(Math.round(market / 100)) })}>
         <p className="kicker">{t("owner.sec.market")}</p>
       </Card>
       <Note>{t("market.lede")}</Note>

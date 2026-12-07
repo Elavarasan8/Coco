@@ -1668,5 +1668,225 @@
     #view { padding: 8px 16px 0; }
   }
 
-/* Read-only phone: stay on the reduced-motion end state. */
+/* Read-only book: stay on the reduced-motion end state. */
 *, *::before, *::after { animation: none !important; transition: none !important; }
+
+/* The rail brand is only the desktop bar. The phone bar stays five tabs. */
+.side-brand { display: none; }
+
+/* ========== ThennanThoopu desktop edition (from v4) ========== */
+@media (min-width: 960px) {
+  html.desk-app {
+    --side: 248px;
+    --desk-pad: 28px;
+    --desk-max: 1280px;
+  }
+  html.desk-app body.app-on {
+    display: block;
+  }
+  html.desk-app #login {
+    align-items: center;
+    justify-content: center;
+    padding: 40px 32px;
+  }
+  html.desk-app #login .login-wrap {
+    max-width: 520px;
+    margin: 0 auto;
+    border-radius: 28px;
+  }
+  html.desk-app #app {
+    max-width: none;
+    width: 100%;
+    margin: 0;
+    padding: 0 var(--desk-pad) 32px calc(var(--side) + var(--desk-pad));
+    min-height: 100vh;
+    min-height: 100dvh;
+    box-sizing: border-box;
+  }
+  html.desk-app #top {
+    max-width: calc(var(--desk-max) - var(--side) - var(--desk-pad) * 2);
+    margin: 0 auto;
+    padding: 14px 8px 14px 0;
+    min-height: 68px;
+  }
+  html.desk-app #top .brand .word {
+    font-size: 18px;
+  }
+  html.desk-app #view {
+    max-width: calc(var(--desk-max) - var(--side) - var(--desk-pad) * 2);
+    margin: 0 auto;
+    padding: 4px 8px 24px 0;
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 18px 20px;
+    align-items: start;
+  }
+  html.desk-app #view > header.phead,
+  html.desk-app #view > .utabs,
+  html.desk-app #view > .banner,
+  html.desk-app #view > .kpis,
+  html.desk-app #view > .foot-note,
+  html.desk-app #view > form,
+  html.desk-app #view > .duo,
+  html.desk-app #view > .map-stage,
+  html.desk-app #view > .card.owner,
+  html.desk-app #view > section.card.owner {
+    grid-column: 1 / -1;
+  }
+  html.desk-app #view > .card.owner.decision-desk,
+  html.desk-app #view > section.card.owner.decision-desk {
+    grid-column: 1 / -1;
+  }
+  html.desk-app #view > .kpis {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+  }
+  html.desk-app #view > section.card,
+  html.desk-app #view > .card {
+    grid-column: span 6;
+  }
+  html.desk-app #view > section.card.hero,
+  html.desk-app #view > section.card.hero#profit-card {
+    grid-column: span 8;
+  }
+  html.desk-app #view > section.card.ai {
+    grid-column: span 6;
+  }
+  html.desk-app #view[data-page="home:charts"] > section.card.chart,
+  html.desk-app #view[data-page="home:charts"] > .card.chart {
+    grid-column: span 6;
+  }
+  html.desk-app #view[data-page="farms:map"] > section.card {
+    grid-column: span 12;
+  }
+  html.desk-app #tabs {
+    position: fixed;
+    z-index: 40;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: var(--side);
+    max-width: none;
+    height: auto;
+    transform: none;
+    margin: 0;
+    padding: 18px 12px 24px;
+    border-radius: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    box-shadow: inset -1px 0 0 var(--gold-line), 8px 0 40px rgba(0, 0, 0, 0.22);
+    -webkit-backdrop-filter: var(--glass);
+    backdrop-filter: var(--glass);
+  }
+  html.desk-app .side-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 8px 16px;
+    margin-bottom: 8px;
+    border-bottom: 1px solid var(--line2);
+  }
+  html.desk-app .side-brand .mark-wrap {
+    width: 40px;
+    height: 40px;
+  }
+  html.desk-app .side-brand .word {
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.15;
+    white-space: normal;
+    font-family: var(--serif);
+  }
+  html.desk-app[lang="ta"] .side-brand .word {
+    font-family: var(--font);
+    font-size: 15px;
+  }
+  html.desk-app .tab-ind {
+    display: none !important;
+  }
+  html.desk-app #tabs button {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 12px;
+    padding: 11px 12px;
+    border-radius: 14px;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.2;
+    min-height: 46px;
+    color: var(--mut);
+  }
+  html.desk-app #tabs button .ic {
+    width: 22px;
+    height: 22px;
+    flex: none;
+  }
+  html.desk-app #tabs button span {
+    white-space: normal;
+    text-align: left;
+    overflow: visible;
+    text-overflow: unset;
+    flex: 1;
+  }
+  html.desk-app #tabs button[aria-current="page"] {
+    color: var(--cream);
+    background: rgba(61, 154, 86, 0.28);
+    box-shadow: inset 0 0 0 1px rgba(80, 160, 100, 0.35);
+  }
+  html.desk-app #top .brand {
+    display: none;
+  }
+  html.desk-app #sheet {
+    left: calc(var(--side) + 20px);
+    right: 20px;
+    max-width: 640px;
+    margin: 0 0 0 auto;
+    border-radius: 22px 22px 0 0;
+  }
+  html.desk-app #sheet[data-sheet-kind="alerts"],
+  html.desk-app #sheet[data-sheet-kind="settings"],
+  html.desk-app #sheet[data-sheet-kind="more"] {
+    top: calc(var(--top) + 8px);
+    right: 32px;
+    left: auto;
+    bottom: auto;
+    max-width: 480px;
+    max-height: min(720px, calc(100vh - var(--top) - 40px));
+    border-radius: 20px;
+  }
+  html.desk-app #scrim {
+    left: var(--side);
+  }
+  html.desk-app .crumb {
+    font-size: 17px;
+  }
+  html.desk-app .card.hero .big {
+    font-size: 42px;
+  }
+  html.desk-app .lc {
+    min-height: 200px;
+  }
+}
+@media (min-width: 960px) and (max-width: 1100px) {
+  html.desk-app {
+    --side: 220px;
+    --desk-pad: 20px;
+  }
+  html.desk-app #view > .kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  html.desk-app #view > section.card,
+  html.desk-app #view > .card {
+    grid-column: span 12;
+  }
+  html.desk-app #view > section.card.hero {
+    grid-column: span 12;
+  }
+}
+@media (max-width: 959px) {
+  html.desk-app .side-brand {
+    display: none;
+  }
+}

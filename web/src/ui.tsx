@@ -172,14 +172,15 @@ export function BarRow({ name, value, pct, neg, lead, explain, tag }: {
   return <div className="bar-row">{inner}</div>;
 }
 
-export function Path({ invoice }: { invoice: string }) {
+export function Path({ invoice, state = "estimate" }: { invoice: string; state?: string }) {
   const { t } = usePhone();
   const steps = ["estimate", "sent", "paid"];
+  const at = Math.max(0, steps.indexOf(state));
   return (
     <>
-      <div className="path" data-invoice-path={invoice} data-invoice-state="estimate">
+      <div className="path" data-invoice-path={invoice} data-invoice-state={steps[at]}>
         {steps.map((step, i) => (
-          <span key={step} className={"step" + (i === 0 ? " on" : "")}>
+          <span key={step} className={"step" + (i === at ? " on" : "") + (i < at ? " done" : "")}>
             <span className="n">{i + 1}</span>
             <span>{t("inv." + step)}</span>
           </span>

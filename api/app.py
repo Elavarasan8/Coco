@@ -121,7 +121,13 @@ def start_session(user_id: str) -> str:
 
 
 def public_user(row: sqlite3.Row) -> dict:
-    return {"id": row["id"], "role": row["role"], "name": row["name"], "business_id": row["business_id"]}
+    return {
+        "id": row["id"],
+        "role": row["role"],
+        "name": row["name"],
+        "business_id": row["business_id"],
+        "locale": row["locale"],
+    }
 
 
 def require_key(headers: dict) -> str:
@@ -1286,6 +1292,362 @@ def create_field_user(con, user, body: dict) -> tuple[int, dict]:
     return 201, {"id": user_id, "role": "field", "name": name}
 
 
+def _int(value) -> int:
+    return int(value or 0)
+
+
+def catalog(con: sqlite3.Connection, user: sqlite3.Row) -> dict:
+    """Read-only directory for the phone. Amounts stay in paise. No writes."""
+    bid = user["business_id"]
+    owner = user["role"] == "owner"
+    biz = con.execute("SELECT * FROM business WHERE id = ?", (bid,)).fetchone()
+    regions = []
+    for row in con.execute(
+        """
+        SELECT r.id, r.name, q.with_top_paise, q.without_top_paise, q.noted_on
+        FROM region AS r
+        LEFT JOIN market_quote AS q ON q.region_id = r.id AND q.business_id = r.business_id
+        WHERE r.business_id = ?
+        ORDER BY r.name
+        """,
+        (bid,),
+    ):
+        item = {"id": row["id"], "name": row["name"], "noted_on": row["noted_on"]}
+        if owner:
+            item["with_top_paise"] = _int(row["with_top_paise"])
+            item["without_top_paise"] = _int(row["without_top_paise"])
+        regions.append(item)
+
+    farmers = []
+    for row in con.execute(
+        "SELECT * FROM farmer WHERE business_id = ? ORDER BY name",
+        (bid,),
+    ):
+        item = {
+            "id": row["id"],
+            "name": row["name"],
+            "place": row["place"],
+            "bank": row["bank"],
+            "account": row["account"],
+            "ifsc": row["ifsc"],
+        }
+        if owner:
+            item["wage_share_paise"] = _int(row["wage_share_paise"])
+        farmers.append(item)
+
+    year = int(biz["book_year"])
+    farms = []
+    for row in con.execute(
+        """
+        SELECT f.*, c.id AS contract_id, c.year, c.trees, c.rate_paise, c.starts_on, c.ends_on,
+               c.next_due_on, c.next_due_paise
+        FROM farm AS f
+        JOIN lease_contract AS c ON c.farm_id = f.id AND c.year = ? AND c.business_id = f.business_id
+        WHERE f.business_id = ?
+        ORDER BY f.rowid
+        """,
+        (year, bid),
+    ):
+        installments = []
+        for pay in con.execute(
+            """
+            SELECT paid_on, amount_paise, payee, method, in_feed
+            FROM lease_installment
+            WHERE contract_id = ?
+            ORDER BY paid_on, id
+            """,
+            (row["contract_id"],),
+        ):
+            installments.append(
+                {
+                    "paid_on": pay["paid_on"],
+                    "amount_paise": _int(pay["amount_paise"]),
+                    "payee": pay["payee"],
+                    "method": pay["method"],
+                    "in_feed": int(pay["in_feed"]),
+                }
+            )
+        decision_row = con.execute(
+            "SELECT choice, reason FROM renewal_decision WHERE farm_id = ? AND business_id = ?",
+            (row["id"], bid),
+        ).fetchone()
+        decision = None
+        if decision_row is not None:
+            decision = {"choice": decision_row["choice"]}
+            if owner:
+                decision["reason"] = decision_row["reason"]
+        farm = {
+            "id": row["id"],
+            "name": row["name"],
+            "place": row["place"],
+            "address": row["address"],
+            "tag": row["tag"],
+            "x_pct": row["x_pct"],
+            "y_pct": row["y_pct"],
+            "farmer_id": row["farmer_id"],
+            "region_id": row["region_id"],
+            "trees": _int(row["trees"]),
+            "starts_on": row["starts_on"],
+            "ends_on": row["ends_on"],
+            "next_due_on": row["next_due_on"],
+            "next_due_paise": _int(row["next_due_paise"]),
+            "installments": installments,
+            "decision": decision,
+        }
+        if owner:
+            farm["rate_paise"] = _int(row["rate_paise"])
+        farms.append(farm)
+
+    history = []
+    if owner:
+        for row in con.execute(
+            """
+            SELECT farm_id, year, trees, rate_paise, hist_revenue_paise, hist_wage_paise,
+                   hist_lease_paid_paise, hist_nuts, hist_cycles_done, hist_cycles_expected
+            FROM lease_contract
+            WHERE business_id = ? AND year <> ?
+            ORDER BY year, farm_id
+            """,
+            (bid, year),
+        ):
+            history.append(
+                {
+                    "farm_id": row["farm_id"],
+                    "year": int(row["year"]),
+                    "trees": _int(row["trees"]),
+                    "rate_paise": _int(row["rate_paise"]),
+                    "revenue_paise": _int(row["hist_revenue_paise"]),
+                    "wage_paise": _int(row["hist_wage_paise"]),
+                    "lease_paid_paise": _int(row["hist_lease_paid_paise"]),
+                    "nuts": _int(row["hist_nuts"]),
+                    "cycles_done": _int(row["hist_cycles_done"]),
+                    "cycles_expected": _int(row["hist_cycles_expected"]),
+                }
+            )
+
+    cycles = []
+    for row in con.execute(
+        """
+        SELECT id, n, cycle_date, done
+        FROM harvest_cycle
+        WHERE business_id = ? AND year = ?
+        ORDER BY n
+        """,
+        (bid, year),
+    ):
+        lines = []
+        for line in con.execute(
+            """
+            SELECT farm_id, nuts, show_per_tree, rain_hold, in_feed
+            FROM harvest_line
+            WHERE cycle_id = ?
+            ORDER BY farm_id
+            """,
+            (row["id"],),
+        ):
+            lines.append(
+                {
+                    "farm_id": line["farm_id"],
+                    "nuts": _int(line["nuts"]),
+                    "show_per_tree": int(line["show_per_tree"]),
+                    "rain_hold": int(line["rain_hold"]),
+                    "in_feed": int(line["in_feed"]),
+                }
+            )
+        cycles.append(
+            {
+                "n": int(row["n"]),
+                "cycle_date": row["cycle_date"],
+                "done": int(row["done"]),
+                "lines": lines,
+            }
+        )
+
+    workers = []
+    for row in con.execute(
+        "SELECT * FROM worker WHERE business_id = ? ORDER BY rowid",
+        (bid,),
+    ):
+        item = {
+            "id": row["id"],
+            "name": row["name"],
+            "phone": row["phone"],
+            "role": row["role"],
+            "gender": row["gender"],
+            "pay_basis": row["pay_basis"],
+            "bank": row["bank"],
+            "account": row["account"],
+        }
+        if owner:
+            item["rate_paise"] = _int(row["rate_paise"])
+            item["qty_10"] = _int(row["qty_10"])
+            item["qty_15"] = _int(row["qty_15"])
+        workers.append(item)
+
+    attendance = [
+        {"worker_id": row["worker_id"], "day": row["day"], "absent": int(row["absent"])}
+        for row in con.execute(
+            "SELECT worker_id, day, absent FROM attendance_day WHERE business_id = ? ORDER BY day",
+            (bid,),
+        )
+    ]
+    advances = [
+        {
+            "worker_id": row["worker_id"],
+            "given_on": row["given_on"],
+            "amount_paise": _int(row["amount_paise"]),
+            "mode": row["mode"],
+            "open": int(row["open"]),
+        }
+        for row in con.execute(
+            "SELECT worker_id, given_on, amount_paise, mode, open FROM wage_advance WHERE business_id = ? ORDER BY given_on",
+            (bid,),
+        )
+    ]
+    settlements = []
+    if owner:
+        settlements = [
+            {
+                "worker_id": row["worker_id"],
+                "settled_on": row["settled_on"],
+                "period_label": row["period_label"],
+                "qty": _int(row["qty"]),
+                "gross_paise": _int(row["gross_paise"]),
+                "advance_paise": _int(row["advance_paise"]),
+                "mode": row["mode"],
+                "net_paise": _int(row["net_paise"]),
+                "nuts": _int(row["nuts"]),
+            }
+            for row in con.execute(
+                """
+                SELECT worker_id, settled_on, period_label, qty, gross_paise, advance_paise, mode, net_paise, nuts
+                FROM settlement_line
+                WHERE business_id = ?
+                ORDER BY settled_on, id
+                """,
+                (bid,),
+            )
+        ]
+
+    buyers = []
+    for row in con.execute("SELECT * FROM buyer WHERE business_id = ? ORDER BY name", (bid,)):
+        broker = con.execute(
+            "SELECT name, phone FROM broker WHERE buyer_id = ?",
+            (row["id"],),
+        ).fetchone()
+        agreements = []
+        for ag in con.execute(
+            "SELECT * FROM sale_agreement WHERE buyer_id = ? ORDER BY id",
+            (row["id"],),
+        ):
+            loads = []
+            for load in con.execute(
+                """
+                SELECT id, truck_no, marks, count, price_paise, advance_paise, loaded_on
+                FROM load WHERE agreement_id = ? ORDER BY loaded_on, id
+                """,
+                (ag["id"],),
+            ):
+                loads.append(
+                    {
+                        "id": load["id"],
+                        "truck_no": load["truck_no"],
+                        "marks": _int(load["marks"]),
+                        "count": _int(load["count"]),
+                        "price_paise": _int(load["price_paise"]) if owner else None,
+                        "advance_paise": _int(load["advance_paise"]) if owner else None,
+                        "loaded_on": load["loaded_on"],
+                    }
+                )
+            agreements.append(
+                {
+                    "id": ag["id"],
+                    "trucks": _int(ag["trucks"]),
+                    "ends_on": ag["ends_on"],
+                    "price_paise": _int(ag["price_paise"]) if owner else None,
+                    "loads": loads,
+                }
+            )
+        buyers.append(
+            {
+                "id": row["id"],
+                "name": row["name"],
+                "address": row["address"],
+                "contact": row["contact"],
+                "bank": row["bank"],
+                "account": row["account"],
+                "ifsc": row["ifsc"],
+                "broker": None if broker is None else {"name": broker["name"], "phone": broker["phone"]},
+                "agreements": agreements,
+            }
+        )
+
+    truck = []
+    if owner:
+        truck = [
+            {
+                "id": row["id"],
+                "spent_on": row["spent_on"],
+                "truck_no": row["truck_no"],
+                "note": row["note"],
+                "amount_paise": _int(row["amount_paise"]),
+                "in_feed": int(row["in_feed"]),
+            }
+            for row in con.execute(
+                "SELECT * FROM truck_spend WHERE business_id = ? ORDER BY spent_on, id",
+                (bid,),
+            )
+        ]
+
+    wages = []
+    if owner:
+        wages = [
+            {
+                "posted_on": row["posted_on"],
+                "amount_paise": _int(row["amount_paise"]),
+                "kind": row["kind"],
+                "label": row["label"],
+                "in_feed": int(row["in_feed"]),
+                "worker_id": row["worker_id"],
+            }
+            for row in con.execute(
+                "SELECT posted_on, amount_paise, kind, label, in_feed, worker_id FROM wage_post WHERE business_id = ? ORDER BY posted_on, id",
+                (bid,),
+            )
+        ]
+
+    return {
+        "business": {
+            "name_en": biz["name_en"],
+            "name_ta": biz["name_ta"],
+            "as_of": biz["as_of"],
+            "book_year": year,
+            "home_x_pct": biz["home_x_pct"],
+            "home_y_pct": biz["home_y_pct"],
+            "home_label": biz["home_label"],
+            "settlement_days": int(biz["settlement_days"]),
+            "weak_trees": _int(
+                con.execute(
+                    "SELECT COALESCE(SUM(weak_count), 0) FROM tree_condition WHERE business_id = ?",
+                    (bid,),
+                ).fetchone()[0]
+            ),
+        },
+        "regions": regions,
+        "farmers": farmers,
+        "farms": farms,
+        "history": history,
+        "cycles": cycles,
+        "workers": workers,
+        "attendance": attendance,
+        "advances": advances,
+        "settlements": settlements,
+        "buyers": buyers,
+        "truck_spend": truck,
+        "wage_posts": wages,
+    }
+
+
 def route(con: sqlite3.Connection, method: str, path: str, headers: dict, body: dict) -> tuple[int, list, dict]:
     parts = [part for part in path.split("/") if part]
     extra: list[tuple[str, str]] = []
@@ -1341,6 +1703,9 @@ def route(con: sqlite3.Connection, method: str, path: str, headers: dict, body: 
         if user["role"] == "field":
             data = redact_book(data)
         return 200, extra, data
+
+    if method == "GET" and parts == ["catalog"]:
+        return 200, extra, catalog(con, user)
 
     if method == "GET" and parts == ["day-book"]:
         require_owner(user)

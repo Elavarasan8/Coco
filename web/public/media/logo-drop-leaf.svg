@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Leaf drop mark">
+  <rect width="64" height="64" rx="14" fill="#f6f1e6"/>
+  <path d="M32 10c12 14 18 26 18 38a18 18 0 1 1-36 0c0-12 6-24 18-38z" fill="#3d9a56"/>
+  <path d="M32 22v32" stroke="#1f7a3a" stroke-width="2" stroke-linecap="round"/>
+  <path d="M24 30c4 2 8 2 12 0M24 38c5 2 10 2 16 0" stroke="#e0c27a" stroke-width="1.8" stroke-linecap="round"/>
+</svg>

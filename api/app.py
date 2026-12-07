@@ -819,6 +819,15 @@ def insert_load(con, user, agreement_id: str, body: dict, headers: dict, path: s
                 ),
             )
         audit(con, user, "create", "load", load_id, 1, None, {"count": count, "price_paise": price, "advance_paise": advance})
+        bump(
+            con,
+            """
+            UPDATE sale_agreement
+            SET version = version + 1, updated_at = ?, updated_by = ?
+            WHERE id = ? AND version = ?
+            """,
+            (stamp, user["id"], agreement_id, version),
+        )
         release_lock(con, user, lock["id"], "unlock")
         payload = {
             "id": load_id,
@@ -827,6 +836,7 @@ def insert_load(con, user, agreement_id: str, body: dict, headers: dict, path: s
             "count": count,
             "advance_paise": advance,
             "balance_paise": count * price - advance,
+            "version": version + 1,
         }
         idempotency_store(con, user, key, digest, 201, payload)
         return 201, payload
@@ -928,6 +938,8 @@ def post_stock(con, user, body: dict, headers: dict, path: str) -> tuple[int, di
 def post_rain_hold(con, user, cycle_n: int, body: dict, headers: dict, path: str) -> tuple[int, dict]:
     require_owner(user)
     key = require_key(headers)
+    counted = body.get("rain_hold") is False
+    version = require_version(headers) if counted else None
     farm_id = need_text(body, "farm_id")
     nuts = pos_int(body.get("nuts"), "k.badNuts")
     digest = request_hash(path, body)
@@ -936,6 +948,8 @@ def post_rain_hold(con, user, cycle_n: int, body: dict, headers: dict, path: str
         if stored:
             return int(stored["status"]), stored["body"]
         lock = open_lock(con, user, "harvest", "cycle_n", cycle_n)
+        if counted:
+            assert_seen(lock, version or 0)
         cycle = con.execute(
             """
             SELECT * FROM harvest_cycle
@@ -945,8 +959,66 @@ def post_rain_hold(con, user, cycle_n: int, body: dict, headers: dict, path: str
         ).fetchone()
         if cycle is None:
             raise ApiError(404, "not_found")
-        line_id = new_id("hl")
         stamp = now_iso()
+        if counted:
+            if version is None or int(cycle["version"]) != version:
+                raise ApiError(409, "version_conflict")
+            per_tree = 1 if body.get("show_per_tree") else 0
+            existing = con.execute(
+                "SELECT * FROM harvest_line WHERE cycle_id = ? AND farm_id = ?",
+                (cycle["id"], farm_id),
+            ).fetchone()
+            if existing is None:
+                line_id = new_id("hl")
+                con.execute(
+                    """
+                    INSERT INTO harvest_line (
+                      id, business_id, cycle_id, farm_id, nuts, show_per_tree, rain_hold, in_feed,
+                      created_by, updated_by, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?)
+                    """,
+                    (line_id, user["business_id"], cycle["id"], farm_id, nuts, per_tree, user["id"], user["id"], stamp, stamp),
+                )
+                audit(con, user, "create", "harvest_line", line_id, 1, None, {"nuts": nuts, "farm_id": farm_id})
+            else:
+                line_id = existing["id"]
+                bump(
+                    con,
+                    """
+                    UPDATE harvest_line
+                    SET nuts = ?, show_per_tree = ?, rain_hold = 0, version = version + 1,
+                        updated_at = ?, updated_by = ?
+                    WHERE id = ? AND version = ?
+                    """,
+                    (nuts, per_tree, stamp, user["id"], line_id, int(existing["version"])),
+                )
+                audit(con, user, "update", "harvest_line", line_id, int(existing["version"]) + 1, {"nuts": existing["nuts"]}, {"nuts": nuts})
+            if int(cycle["done"]):
+                bump(
+                    con,
+                    """
+                    UPDATE harvest_cycle
+                    SET version = version + 1, updated_at = ?, updated_by = ?
+                    WHERE id = ? AND version = ?
+                    """,
+                    (stamp, user["id"], cycle["id"], version),
+                )
+            else:
+                cut = iso_date(body.get("cut_on"))
+                bump(
+                    con,
+                    """
+                    UPDATE harvest_cycle
+                    SET done = 1, cycle_date = ?, version = version + 1, updated_at = ?, updated_by = ?
+                    WHERE id = ? AND version = ?
+                    """,
+                    (cut, stamp, user["id"], cycle["id"], version),
+                )
+            release_lock(con, user, lock["id"], "unlock")
+            payload = {"id": line_id, "rain_hold": False, "nuts": nuts, "version": version + 1}
+            idempotency_store(con, user, key, digest, 201, payload)
+            return 201, payload
+        line_id = new_id("hl")
         con.execute(
             """
             INSERT INTO harvest_line (

@@ -86,3 +86,22 @@ export function methodKey(method: string) {
 export function plainRate(paise: number) {
   return "₹" + group(String(Math.abs(Math.round(paise / 100))));
 }
+
+/** "12 Jan 2026" or an ISO day. The API stores ISO. */
+export function toIso(text: string) {
+  const raw = text.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+  const match = raw.match(/^(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4})$/);
+  if (!match) return "";
+  const month = MONTHS.findIndex((name) => name.toLowerCase() === match[2].toLowerCase());
+  if (month < 0) return "";
+  return match[3] + "-" + String(month + 1).padStart(2, "0") + "-" + String(Number(match[1])).padStart(2, "0");
+}
+
+/** A rupee the owner typed, as paise. */
+export function rupeePaise(text: string) {
+  const raw = text.replace(/[₹,\s]/g, "");
+  if (!/^\d+(\.\d{1,2})?$/.test(raw)) return null;
+  const [whole, frac = ""] = raw.split(".");
+  return Number(whole) * 100 + Number((frac + "00").slice(0, 2));
+}

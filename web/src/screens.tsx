@@ -1,4 +1,6 @@
+import type { ReactNode } from "react";
 import { usePhone } from "./phone";
+import { EditingBand, HarvestForm, HeaderLock, LoadForm, PaymentForm } from "./edit";
 import { LineChart } from "./chart";
 import { Ic, truckSrc } from "./icons";
 import { Av, BarRow, Card, Initial, Kpi, Li, Note, Path, Phead, Pill, Row, Rows, Seg, Sms, Sum, Tag, Utabs } from "./ui";
@@ -308,11 +310,11 @@ function ChartsPage() {
   );
 }
 
-function FarmsHead() {
+function FarmsHead({ acts }: { acts?: ReactNode }) {
   const { book, cat, t } = usePhone();
   return (
     <>
-      <Phead title={t("tab.farms")} lede={t("v2.farmsLede", { farms: cat.farms.length, trees: num(book.trees) })} />
+      <Phead title={t("tab.farms")} lede={t("v2.farmsLede", { farms: cat.farms.length, trees: num(book.trees) })} acts={acts} />
       <Utabs tab="farms" list={["farms", "farmers", "harvest", "map"]} counts={{ farms: cat.farms.length }} />
     </>
   );
@@ -387,12 +389,17 @@ function FarmersPage() {
 }
 
 function HarvestPage() {
-  const { book, cat, t, open } = usePhone();
+  const { book, cat, t, open, lock, flash } = usePhone();
+  const next = cat.cycles.find((cycle) => !cycle.done)?.n ?? cat.cycles[cat.cycles.length - 1]?.n ?? 1;
+  const editing = lock?.scope === "harvest" && Number(lock.subject.cycle_n) === next;
   const ahead = cat.cycles.filter((cycle) => !cycle.done).map((cycle) => cycle.n);
   const late = cat.farms.filter((farm) => timing(cat, farm, book.as_of).late);
   return (
     <>
-      <FarmsHead />
+      {editing ? <EditingBand /> : null}
+      <FarmsHead acts={<HeaderLock scope="harvest" subject={{ cycle_n: next }} />} />
+      {editing ? <HarvestForm cycle={next} farms={cat.farms} /> : null}
+      {flash === "cycle" ? <p className="saved">{t("k.saved")}</p> : null}
       <Note>{t("harvest.lede", { done: book.cycles_done, all: book.cycles_expected, nuts: num(book.harvested_nuts) })}</Note>
       <Card>
         <div className="cyc" role="img" aria-label={book.cycles_done + " " + t("k.of") + " " + book.cycles_expected}>
@@ -484,18 +491,21 @@ function MapPage() {
 }
 
 function FarmPage({ id }: { id: string }) {
-  const { book, cat, t, open } = usePhone();
+  const { book, cat, t, open, lock, flash } = usePhone();
   const farm = catFarm(cat, id);
   const fig = bookFarm(book, id);
   if (!farm || !fig) return null;
   const farmer = farmerOf(cat, farm.farmer_id);
-  const pct = fig.contract_paise ? Math.round(fig.lease_paid_paise / fig.contract_paise * 100) : 0;
+  const pct = fig.contract_paise ? (fig.lease_paid_paise / fig.contract_paise) * 100 : 0;
+  const editing = lock?.scope === "farm" && lock.subject.farm_id === id;
   const when = timing(cat, farm, book.as_of);
   const choice = farm.decision?.choice || "renew";
   const price = fig.harvested_nuts ? Math.round(fig.nut_sales_paise / fig.harvested_nuts / 100) : 0;
   return (
     <>
-      <Phead back kicker={t("k.leaseBook")} title={farm.name} lede={<>{t("state." + farm.tag)}{when.days != null ? " · " + t("k.daysSince", { n: when.days }) : ""} · {farm.place}</>} />
+      {editing ? <EditingBand /> : null}
+      <Phead back kicker={t("k.leaseBook")} title={farm.name} lede={<>{t("state." + farm.tag)}{when.days != null ? " · " + t("k.daysSince", { n: when.days }) : ""} · {farm.place}</>} acts={<HeaderLock scope="farm" subject={{ farm_id: id }} />} />
+      {editing ? <PaymentForm farmId={id} payee={farmer?.name || ""} /> : null}
       <section className="card book" id="lease-book">
         <div className="book-head">
           <p className="kicker">{t("k.yearLease")}</p>
@@ -503,6 +513,7 @@ function FarmPage({ id }: { id: string }) {
           <p className="sub">{showDate(farm.starts_on)} – {showDate(farm.ends_on)} · {t("k.paidTo")} {farmer?.name}</p>
         </div>
         <div className="meter"><span style={{ width: pct + "%" }} /></div>
+        {flash === "payment" ? <p className="saved">{t("k.saved")}</p> : null}
         <p className="caption">{t("k.paid")} {rupees(fig.lease_paid_paise)} / {rupees(fig.contract_paise)}</p>
         <p className="kicker">{t("k.partPay")}</p>
         {farm.installments.map((pay) => (
@@ -782,14 +793,18 @@ function BuyersPage() {
 }
 
 function BuyerPage({ id }: { id: string }) {
-  const { book, cat, t, look } = usePhone();
+  const { book, cat, t, look, lock, flash } = usePhone();
   const buyer = cat.buyers.find((item) => item.id === id);
   if (!buyer) return null;
   const roll = buyerRoll(buyer);
   const phone = buyer.broker?.phone || buyer.contact;
+  const agreement = buyer.agreements[0];
+  const editing = Boolean(agreement && lock?.scope === "buyer" && lock.subject.agreement_id === agreement.id);
   return (
     <>
-      <Phead back kicker={t("kind.Buyer")} title={buyer.name} lede={buyer.address} />
+      {editing ? <EditingBand /> : null}
+      <Phead back kicker={t("kind.Buyer")} title={buyer.name} lede={buyer.address} acts={agreement ? <HeaderLock scope="buyer" subject={{ agreement_id: agreement.id }} /> : undefined} />
+      {editing && agreement ? <LoadForm agreementId={agreement.id} price={plainRate(agreement.price_paise || 0)} /> : null}
       <div className="kpis">
         <Kpi className="lime wide nocols" icon="buyers" label={t("recon.buyerShort")} value={rupees(roll.balance)} sub={t("v2.buyerSub", { amt: rupees(roll.amount), adv: rupees(roll.advance) })} />
       </div>
@@ -805,6 +820,7 @@ function BuyerPage({ id }: { id: string }) {
         </Sum>
       </Card>
       <Kpi id="stock-on-hand" explain="stock" icon="stock" label={t("k.onHand")} value={num(book.stock_nuts)} unit={t("k.nutsWord")} />
+      {flash === "load" ? <p className="saved">{t("k.saved")}</p> : null}
       {buyer.agreements.map((agreement) => {
         const done = agreement.loads.length;
         const pct = agreement.trucks ? Math.min(100, done / agreement.trucks * 100) : 0;

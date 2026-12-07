@@ -253,15 +253,36 @@ export interface SessionUser {
 
 type LangCode = "en" | "ta";
 
+export interface LockView {
+  id: string;
+  scope: string;
+  subject: Record<string, string | number>;
+  fields: unknown;
+  version_seen: number | null;
+  holder: string;
+  at: string;
+}
+
+export class ApiFail extends Error {
+  status: number;
+  payload: { error?: string; holder?: string; at?: string };
+
+  constructor(status: number, payload: { error?: string; holder?: string; at?: string }) {
+    super(payload.error || "error");
+    this.status = status;
+    this.payload = payload;
+  }
+}
+
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, { credentials: "include", ...init, headers: { "Content-Type": "application/json", ...(init?.headers || {}) } });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const error = new Error((body && body.error) || "unauthorized") as Error & { status: number };
-    error.status = res.status;
-    throw error;
-  }
+  if (!res.ok) throw new ApiFail(res.status, body || {});
   return body as T;
+}
+
+function writeHeaders(version: number) {
+  return { "If-Match": String(version), "Idempotency-Key": crypto.randomUUID() };
 }
 
 export function openSample() {
@@ -283,4 +304,36 @@ export function signOut() {
 
 export function loadBook() {
   return Promise.all([call<Book>("/book"), call<Catalog>("/catalog"), call<DayBook>("/day-book")]);
+}
+
+export function acquireLock(body: Record<string, string | number>) {
+  return call<LockView>("/locks", { method: "POST", body: JSON.stringify(body) });
+}
+
+export function dropLock(id: string) {
+  return call<{ ok: boolean }>("/locks/" + id, { method: "DELETE" });
+}
+
+export function saveInstallment(farmId: string, version: number, body: { paid_on: string; amount_paise: number; payee: string; method: string }) {
+  return call<{ version: number; lease_paid_paise: number }>("/farms/" + farmId + "/installments", {
+    method: "POST",
+    headers: writeHeaders(version),
+    body: JSON.stringify(body),
+  });
+}
+
+export function saveHarvestLine(cycle: number, version: number, body: { farm_id: string; nuts: number; cut_on?: string; show_per_tree?: boolean }) {
+  return call<{ version: number; nuts: number }>("/cycles/" + cycle + "/lines", {
+    method: "POST",
+    headers: writeHeaders(version),
+    body: JSON.stringify({ ...body, rain_hold: false }),
+  });
+}
+
+export function saveLoad(agreementId: string, version: number, body: { truck_no: string; marks: number; count: number; advance_paise: number; loaded_on: string }) {
+  return call<{ version: number; price_paise: number; count: number }>("/agreements/" + agreementId + "/loads", {
+    method: "POST",
+    headers: writeHeaders(version),
+    body: JSON.stringify(body),
+  });
 }

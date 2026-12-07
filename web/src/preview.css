@@ -1734,7 +1734,11 @@
     grid-column: 1 / -1;
   }
   html.desk-app #view > .card.owner.decision-desk,
-  html.desk-app #view > section.card.owner.decision-desk {
+  html.desk-app #view > section.card.owner.decision-desk,
+  html.desk-app #view > .editing,
+  html.desk-app #view > .thick,
+  html.desk-app #view > .banner,
+  html.desk-app #view > .saved {
     grid-column: 1 / -1;
   }
   html.desk-app #view > .kpis {

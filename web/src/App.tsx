@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
-import { forgot, loadBook, openSample, signIn, signOut as endSession, type Book, type Catalog, type DayBook } from "./api";
+import { acquireLock, ApiFail, dropLock, forgot, loadBook, openSample, signIn, signOut as endSession, type Book, type Catalog, type DayBook } from "./api";
 import { LanguageProvider, translate, type Lang } from "./i18n";
 import { groveSrc, Ic, logoSrc, LOGOS, THEMES } from "./icons";
-import { PhoneProvider, type Detail, type Segs, type SheetName, type TabName } from "./phone";
+import { PhoneProvider, type Detail, type HeldLock, type LockScope, type Segs, type SheetName, type TabName } from "./phone";
 import { Screen } from "./screens";
 import { Sheets } from "./sheets";
 import { catFarm, farmerOf } from "./model";
@@ -42,6 +42,10 @@ export function App() {
   const [mapFarm, setMapFarm] = useState<string | null>(null);
   const [mapCluster, setMapCluster] = useState(false);
   const [q, setQ] = useState("");
+  const [lock, setLock] = useState<HeldLock | null>(null);
+  const [flash, setFlash] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [formKey, setFormKey] = useState(0);
 
   const t = (key: string, vars?: Record<string, string | number>) => translate(lang, key, vars);
   const mark = logoSrc(logo);
@@ -117,6 +121,20 @@ export function App() {
     }
   }
 
+  async function refreshBook() {
+    const [nextBook, nextCat, nextDay] = await loadBook();
+    setBook(nextBook);
+    setCat(nextCat);
+    setDay(nextDay);
+  }
+
+  async function releaseLock(current: HeldLock | null = lock) {
+    if (!current) return;
+    setLock(null);
+    setFlash(null);
+    try { await dropLock(current.id); } catch { /* a save already closed it */ }
+  }
+
   const phone = useMemo(() => {
     if (!book || !cat || !day) return null;
     return {
@@ -130,12 +148,14 @@ export function App() {
       segs,
       detail,
       setSeg: (nextTab: TabName, seg: string) => {
+        void releaseLock();
         setSegs((current) => ({ ...current, [nextTab]: seg }));
         setDetail(null);
         setSheet(null);
         window.scrollTo(0, 0);
       },
       goTab: (next: TabName) => {
+        void releaseLock();
         setStack([]);
         setDetail(null);
         setTab(next);
@@ -144,6 +164,7 @@ export function App() {
         window.scrollTo(0, 0);
       },
       open: (kind: "farm" | "farmer" | "slip" | "buyer", id: string) => {
+        void releaseLock();
         setStack((current) => [...current, { tab, segs, detail, y: window.scrollY }]);
         setDetail({ kind, id });
         if (kind === "farm" || kind === "farmer") setTab("farms");
@@ -153,6 +174,7 @@ export function App() {
         window.scrollTo(0, 0);
       },
       back: () => {
+        void releaseLock();
         setStack((current) => {
           const next = current.slice();
           const was = next.pop();
@@ -190,7 +212,45 @@ export function App() {
       theme,
       cycleTheme: () => setTheme((current) => THEMES[(THEMES.indexOf(current) + 1) % THEMES.length]),
       mark,
+      lock,
+      flash,
+      notice,
+      formKey,
+      beginEdit: async (scope: LockScope, subject: Record<string, string | number>) => {
+        setNotice(null);
+        setFlash(null);
+        if (lock) {
+          try { await dropLock(lock.id); } catch { /* already closed */ }
+          setLock(null);
+        }
+        try {
+          const got = await acquireLock({ scope, ...subject });
+          setLock({ id: got.id, scope, version: got.version_seen ?? 0, subject: got.subject || subject });
+          setFormKey((n) => n + 1);
+        } catch (err) {
+          if (err instanceof ApiFail && err.status === 409) {
+            if (err.payload.holder) setNotice(err.payload.holder);
+            setLock(null);
+            await refreshBook().catch(() => undefined);
+          }
+        }
+      },
+      finishEdit: () => { void releaseLock(); },
+      cancelDraft: () => setFormKey((n) => n + 1),
+      afterSave: async (kind: string) => {
+        setLock(null);
+        setFlash(kind);
+        await refreshBook();
+      },
+      failSave: async (error: unknown) => {
+        if (!(error instanceof ApiFail) || error.status !== 409) return;
+        if (error.payload.holder) setNotice(error.payload.holder);
+        setLock(null);
+        setFlash(null);
+        await refreshBook().catch(() => undefined);
+      },
       signOut: () => {
+        void releaseLock();
         endSession().catch(() => undefined);
         setBook(null);
         setCat(null);
@@ -200,7 +260,7 @@ export function App() {
         window.scrollTo(0, 0);
       },
     };
-  }, [lang, book, cat, day, tab, segs, detail, sheet, explain, heroMonths, span, mapFarm, mapCluster, q, look, logo, theme, mark, stack]);
+  }, [lang, book, cat, day, tab, segs, detail, sheet, explain, heroMonths, span, mapFarm, mapCluster, q, look, logo, theme, mark, stack, lock, flash, notice, formKey]);
 
   let crumb = "";
   if (book && cat) {
@@ -274,6 +334,7 @@ export function App() {
               <button className="rb" type="button" id="gear" aria-label={t("v3.settings")} onClick={() => phone.openSheet("settings")}><Ic name="gear" /></button>
             </header>
             <main id="view" data-page={pageKey} tabIndex={-1}>
+              {notice ? <div className="banner">{notice}</div> : null}
               <Screen />
             </main>
             <nav id="tabs" aria-label="Sections">

@@ -11,6 +11,14 @@ export type Segs = {
 };
 export type Detail = null | { kind: "farm" | "farmer" | "slip" | "buyer"; id: string };
 export type SheetName = null | "more" | "settings" | "alerts" | "explain";
+export type LockScope = "farm" | "harvest" | "buyer";
+
+export interface HeldLock {
+  id: string;
+  scope: LockScope;
+  version: number;
+  subject: Record<string, string | number>;
+}
 
 export interface Phone {
   lang: Lang;
@@ -48,6 +56,15 @@ export interface Phone {
   cycleTheme: () => void;
   mark: string;
   signOut: () => void;
+  lock: HeldLock | null;
+  flash: string | null;
+  notice: string | null;
+  formKey: number;
+  beginEdit: (scope: LockScope, subject: Record<string, string | number>) => Promise<void>;
+  finishEdit: () => void;
+  cancelDraft: () => void;
+  afterSave: (kind: string) => Promise<void>;
+  failSave: (error: unknown) => Promise<void>;
 }
 
 const Ctx = createContext<Phone | null>(null);

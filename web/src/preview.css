@@ -1624,22 +1624,36 @@
   @keyframes sheet-up { from { transform: translateY(46%); opacity: 0; } }
   @keyframes pop { from { transform: scale(0.94) translateY(-8px); opacity: 0; } }
   @keyframes pin-in { from { transform: translate(-50%, -150%); opacity: 0; } }
-  #view.tab > * { animation: rise 0.46s var(--ease) both; }
-  #view.fwd > * { animation: slide-l 0.4s var(--ease) both; }
-  #view.back > * { animation: slide-r 0.4s var(--ease) both; }
-  #view.tab > :nth-child(2), #view.fwd > :nth-child(2), #view.back > :nth-child(2) { animation-delay: 0.04s; }
-  #view.tab > :nth-child(3), #view.fwd > :nth-child(3), #view.back > :nth-child(3) { animation-delay: 0.08s; }
-  #view.tab > :nth-child(4), #view.fwd > :nth-child(4), #view.back > :nth-child(4) { animation-delay: 0.12s; }
-  #view.tab > :nth-child(5), #view.fwd > :nth-child(5), #view.back > :nth-child(5) { animation-delay: 0.16s; }
-  #view.tab > :nth-child(n + 6), #view.fwd > :nth-child(n + 6), #view.back > :nth-child(n + 6) { animation-delay: 0.2s; }
-  #view.play .bar b, #view.play .meter span, #view.play .split span { animation: grow-x 0.7s var(--ease) 0.15s both; }
-  #view.play .cols i { animation: grow-y 0.6s var(--ease) 0.2s both; }
-  #view.play .lc .ln-main { stroke-dasharray: 1; animation: draw 1.2s ease-out 0.15s both; }
-  #view.play .lc .ln-alt, #view.play .lc .area-up, #view.play .lc .area-dn, #view.play .lc .pt { animation: fade 0.8s ease-out 0.7s both; }
-  #view.play .ring .arc { animation: sweep 1s var(--ease) 0.2s both; }
+  #view.tab > * { animation: none; }
+  @keyframes slide-fwd { from { opacity: 0; transform: translateX(12px); } }
+  @keyframes slide-back { from { opacity: 0; transform: translateX(-12px); } }
+  #view.fwd > * { animation: slide-fwd 0.25s cubic-bezier(0.05, 0.7, 0.1, 1) both; }
+  #view.back > * { animation: slide-back 0.25s cubic-bezier(0.05, 0.7, 0.1, 1) both; }
+  #view.play .split span { animation: grow-x 0.5s var(--ease) 0.1s both; transform-origin: left center; }
+  #view.play #stock-total .cols i { animation: grow-y 0.4s var(--ease) 0.15s both; transform-origin: bottom; }
+  #view.play #stock-total .cols i:nth-child(2) { animation-delay: 0.19s; }
+  #view.play #stock-total .cols i:nth-child(3) { animation-delay: 0.23s; }
+  .lc-draw .ln-main { stroke-dasharray: 1; animation: draw-line 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) 0.1s both; }
+  .lc-draw .ln-alt, .lc-draw .area-up, .lc-draw .area-dn, .lc-draw .pt { animation: fade 0.3s ease-out 0.65s both; }
+  #view.play .health .ring-sweep .arc { animation: ring-sweep 0.7s cubic-bezier(0.05, 0.7, 0.1, 1) 0.15s both; }
+  @keyframes ring-sweep { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+  @keyframes draw-line { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+  @keyframes sms-in { from { opacity: 0; transform: translateY(8px); } }
+  @keyframes item-settle { from { opacity: 0; transform: translateY(8px); } }
+  @keyframes meter-grow { from { transform: scaleX(0); } }
+  @keyframes cyc-pop { from { opacity: 0.6; transform: scaleY(0.85); } }
+  @keyframes path-step { from { opacity: 0.85; } }
+  @keyframes check-pop { from { transform: scale(0.6); opacity: 0; } }
+  .sms-sent.motion-in { animation: sms-in 0.28s cubic-bezier(0.05, 0.7, 0.1, 1) both; }
+  .sms-sent.motion-in .saved .ic { animation: check-pop 0.22s ease-out 0.12s both; }
+  .meter.striped.motion-grow > span { animation: meter-grow 0.35s cubic-bezier(0.05, 0.7, 0.1, 1) both; transform-origin: left center; }
+  .item.motion-settle { animation: item-settle 0.25s cubic-bezier(0.05, 0.7, 0.1, 1) both; }
+  .cyc .done.motion-fill { animation: cyc-pop 0.3s cubic-bezier(0.05, 0.7, 0.1, 1) both; transform-origin: bottom; }
+  .path.motion-step .step.on .n { animation: path-step 0.16s cubic-bezier(0.25, 0.46, 0.45, 0.94) both, check-pop 0.22s ease-out 0.12s both; }
+  #alert-list.motion-in .alert { animation: fade 0.2s ease-out both; }
   #view.play .pin { animation: pin-in 0.4s var(--ease) both; }
   @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after { animation: none !important; transition: none !important; }
+    html.reduced-motion *, html.reduced-motion *::before, html.reduced-motion *::after { animation: none !important; transition: none !important; }
   }
 
   /* ---------- small screens and Tamil ---------- */
@@ -1667,9 +1681,6 @@
   @media (min-width: 700px) {
     #view { padding: 8px 16px 0; }
   }
-
-/* Read-only book: stay on the reduced-motion end state. */
-*, *::before, *::after { animation: none !important; transition: none !important; }
 
 /* The rail brand is only the desktop bar. The phone bar stays five tabs. */
 .side-brand { display: none; }

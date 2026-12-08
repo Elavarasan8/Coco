@@ -170,11 +170,13 @@ export function Path({
   state = "estimate",
   canAdvance,
   onAdvance,
+  motionStep,
 }: {
   invoice: string;
   state?: string;
   canAdvance?: boolean;
   onAdvance?: () => void;
+  motionStep?: boolean;
 }) {
   const { t } = usePhone();
   const steps = ["estimate", "sent", "paid"];
@@ -182,7 +184,7 @@ export function Path({
   const next = at < steps.length - 1;
   return (
     <>
-      <div className="path" data-invoice-path={invoice} data-invoice-state={steps[at]}>
+      <div className={"path" + (motionStep ? " motion-step" : "")} data-invoice-path={invoice} data-invoice-state={steps[at]}>
         {steps.map((step, i) => {
           const cls = "step" + (i === at ? " on" : "") + (i < at ? " done" : "");
           if (canAdvance && i === at && next && onAdvance) {
@@ -219,23 +221,29 @@ export function Sms({
   subjectId: string;
   share?: ShareRow | null;
 }) {
-  const { t, refreshBook } = usePhone();
+  const { t, refreshBook, pulseMotion, burst, reducedMotion } = usePhone();
   const [busy, setBusy] = useState("");
+  const [slow, setSlow] = useState(false);
   const dial = phone.trim();
   async function send(channel: "sms" | "whatsapp") {
     if (!dial || busy) return;
     setBusy(channel);
+    setSlow(false);
+    const wait = window.setTimeout(() => setSlow(true), 300);
     try {
       await postShare({ channel, subject_type: subjectType, subject_id: subjectId });
       await refreshBook();
+      pulseMotion("sms");
     } catch {
       /* share refused */
     } finally {
+      window.clearTimeout(wait);
+      setSlow(false);
       setBusy("");
     }
   }
   const bubble = share ? (
-    <div className="sms-sent" data-share-sent="1">
+    <div className={"sms-sent" + (!reducedMotion && burst === "sms" ? " motion-in" : "")} data-share-sent="1">
       <p className="to">{share.phone} · {share.channel === "whatsapp" ? t("k.whatsapp") : t("k.sms")}</p>
       <p>{share.body}</p>
       <span className="saved"><Ic name="check" /> {t("k.saved")}</span>
@@ -245,11 +253,11 @@ export function Sms({
     <div className="sms-box">
       <button className="sms-btn" type="button" disabled={!dial || Boolean(busy)} onClick={() => void send("sms")}>
         <Ic name="sms" />
-        <span>{t("k.sms")}</span>
+        <span>{busy === "sms" && slow ? t("k.sending") : t("k.sms")}</span>
       </button>
       <button className="sms-btn" type="button" disabled={!dial || Boolean(busy)} onClick={() => void send("whatsapp")} style={{ marginTop: 8 }}>
         <Ic name="whatsapp" />
-        <span>{t("k.whatsapp")}</span>
+        <span>{busy === "whatsapp" && slow ? t("k.sending") : t("k.whatsapp")}</span>
       </button>
       <p className="caption">{phone} · {message}</p>
       {bubble}

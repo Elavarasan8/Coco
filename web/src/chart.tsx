@@ -37,7 +37,7 @@ export interface ChartMonth {
 }
 
 /** Finished line. Profit and sales are rupees, matching the preview scale. */
-export function LineChart({ months }: { months: ChartMonth[] }) {
+export function LineChart({ months, draw = false }: { months: ChartMonth[]; draw?: boolean }) {
   const { t, openSheet } = usePhone();
   const W = 340, H = 196, L = 46, R = 10, T = 10, B = 26;
   let lo = 0, hi = 1;
@@ -69,7 +69,7 @@ export function LineChart({ months }: { months: ChartMonth[] }) {
   const lastP = months.length ? months[months.length - 1].profit : 0;
   const half = months.length > 1 ? (W - L - R) / (months.length - 1) / 2 : 10;
   return (
-    <div className={"lc" + (lastP < 0 ? " risk-loss" : " risk-profit")}>
+    <div className={"lc" + (lastP < 0 ? " risk-loss" : " risk-profit") + (draw ? " lc-draw" : "")}>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={t("k.byMonth")}>
         <defs>
           <clipPath id="lc-up"><rect x="0" y="0" width={W} height={y0} /></clipPath>

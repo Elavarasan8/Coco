@@ -37,7 +37,7 @@ function formatPayRange(start?: string, end?: string) {
 }
 
 function Alerts() {
-  const { book, t, open, goTab, closeSheet, setSeg } = usePhone();
+  const { book, t, open, goTab, closeSheet, setSeg, alertsMotion } = usePhone();
   const openAlert = (kind: string, id?: string) => {
     closeSheet();
     if (kind === "late_harvest") { goTab("farms"); setSeg("farms", "harvest"); }
@@ -51,7 +51,7 @@ function Alerts() {
       <div className="grab" />
       <header className="sheet-head"><div><h2>{t("alert.bell")}</h2><span className="fig">{book.alerts.length}</span></div><Close /></header>
       <div className="sheet-body">
-        <div id="alert-list">
+        <div id="alert-list" className={alertsMotion ? "motion-in" : undefined}>
           {book.alerts.map((item, i) => {
             const icon = item.kind === "late_harvest" ? "harvest" : item.kind === "farmer_payment" ? "bank" : item.kind === "buyer_balance" ? "buyers" : item.kind === "stock_truck" ? "stock" : "wallet";
             const tone = item.kind === "stock_truck" ? "lime" : item.kind === "buyer_balance" ? "info" : "warn";

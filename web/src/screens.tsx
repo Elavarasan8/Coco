@@ -9,6 +9,7 @@ import { eachDay, genderKey, methodKey, num, plainRate, roleKey, rupees, rupeesD
 import { agreedTrucks, bookFarm, buyerRoll, catFarm, farmerOf, feedOf, loadedTrucks, loadAmount, timing } from "./model";
 import { OwnerInsightCard, OwnerInsightRows } from "./owner";
 import { StockCountForm } from "./edit";
+import { ProfitCount } from "./motion";
 
 function farmCount(n: number, t: (k: string) => string) {
   return n + " " + (n === 1 ? t("k.farmOne") : t("k.farmMany"));
@@ -61,7 +62,7 @@ function HomeHead() {
 
 function HomePage() {
   const phone = usePhone();
-  const { book, cat, day, t, heroMonths, setHeroMonths, open } = phone;
+  const { book, cat, day, t, heroMonths, setHeroMonths, open, profitPlay, homePlay } = phone;
   const months = book.months.map((month) => ({ name: month.name, profit: month.profit_paise / 100, sales: month.sales / 100 }));
   const shown = heroMonths === 6 ? months.slice(-6) : months;
   const profitTone = book.profit_paise < 0 ? "bad" : book.profit_paise > 0 ? "ok" : "";
@@ -107,7 +108,9 @@ function HomePage() {
       <section className="card hero" id="profit-card">
         <button className="hero-fig" type="button" onClick={() => phone.openSheet("explain", "profit")}>
           <span className="kick">{t("k.profitYear")}</span>
-          <span className={"big" + (profitTone ? " tone-" + profitTone : "")}>{rupees(book.profit_paise)}</span>
+          <span className={"big" + (profitTone ? " tone-" + profitTone : "")}>
+            <ProfitCount paise={book.profit_paise} play={profitPlay} reduced={phone.reducedMotion} />
+          </span>
         </button>
         <p className="hero-sub">
           <Pill kind={book.profit_paise >= 0 ? "ok" : "bad"}>{shareText(Math.abs(book.profit_paise), book.nut_sales_paise)} {t("v3.margin")}</Pill>
@@ -115,7 +118,7 @@ function HomePage() {
           <span>{t("v3.profitSub", { earn: rupees(book.nut_sales_paise) })}</span>
         </p>
         <Seg className="" value={heroMonths} onChange={(value) => setHeroMonths(Number(value) === 6 ? 6 : 12)} options={[{ value: 6, label: t("v3.m6") }, { value: 12, label: t("v3.m12") }]} />
-        <LineChart months={shown} />
+        <LineChart months={shown} draw={profitPlay} />
       </section>
       <section className="card owner decision-desk">
         <header className="card-h"><div><h2>{t("owner.decision")}</h2><p>{t("owner.decisionSub")}</p></div><Pill kind="lime">{t("v4.ownerPill")}</Pill></header>
@@ -129,7 +132,7 @@ function HomePage() {
       </section>
       <Card title={t("v3.health")} sub={t("v3.healthSub")}>
         <div className="health">
-          <button className="ring" type="button" onClick={() => phone.openSheet("explain", "due")} aria-label={paidPct + "% " + t("v3.leasePaid")}>
+          <button className={"ring" + (homePlay ? " ring-sweep" : "")} type="button" onClick={() => phone.openSheet("explain", "due")} aria-label={paidPct + "% " + t("v3.leasePaid")}>
             <svg viewBox="0 0 120 120">
               <circle className="trk" cx="60" cy="60" r="50" />
               <circle className="arc" cx="60" cy="60" r="50" pathLength={100} strokeDasharray={`${paidPct} 100`} style={{ ["--p" as string]: paidPct }} transform="rotate(-90 60 60)" />
@@ -214,7 +217,7 @@ function HomePage() {
 }
 
 function ChartsPage() {
-  const { book, cat, t, span, setSpan, open, openSheet } = usePhone();
+  const { book, cat, t, span, setSpan, open, openSheet, chartsDraw } = usePhone();
   const months = book.months.map((month) => ({ ...month, name: month.name, profit: month.profit_paise / 100, sales: month.sales / 100 }));
   let best = months[0];
   let worst = months[0];
@@ -239,7 +242,7 @@ function ChartsPage() {
       <HomeHead />
       <section className="card chart" id="chart-months">
         <header className="card-h"><div><h2>{t("k.byMonth")}</h2><p>{t("v2.monthLine", { a: t("mo." + best.name), av: rupees(best.profit_paise), b: t("mo." + worst.name), bv: signed(worst.profit_paise) })}</p></div><Pill kind="plain">{t("k.thisYear")}</Pill></header>
-        <LineChart months={months} />
+        <LineChart months={months} draw={chartsDraw} />
       </section>
       <Card title={t("v3.numbers")} sub={t("v3.numbersSub")} className="chart">
         <Rows>
@@ -392,8 +395,9 @@ function FarmersPage() {
 }
 
 function HarvestPage() {
-  const { book, cat, t, open, lock, flash } = usePhone();
+  const { book, cat, t, open, lock, flash, burst } = usePhone();
   const next = cat.cycles.find((cycle) => !cycle.done)?.n ?? cat.cycles[cat.cycles.length - 1]?.n ?? 1;
+  const fillCycle = burst === "harvest" && flash === "cycle" ? book.cycles_done : 0;
   const editing = lock?.scope === "harvest" && Number(lock.subject.cycle_n) === next;
   const ahead = cat.cycles.filter((cycle) => !cycle.done).map((cycle) => cycle.n);
   const late = cat.farms.filter((farm) => timing(cat, farm, book.as_of).late);
@@ -407,7 +411,7 @@ function HarvestPage() {
       <Card>
         <div className="cyc" role="img" aria-label={book.cycles_done + " " + t("k.of") + " " + book.cycles_expected}>
           {cat.cycles.map((cycle) => (
-            <div key={cycle.n} className={cycle.done ? "done" : undefined}><b>{cycle.n}</b><small>{cycle.cycle_date ? showDate(cycle.cycle_date).split(" ").slice(0, 2).join(" ") : "—"}</small></div>
+            <div key={cycle.n} className={cycle.done ? "done" + (cycle.n === fillCycle ? " motion-fill" : "") : undefined}><b>{cycle.n}</b><small>{cycle.cycle_date ? showDate(cycle.cycle_date).split(" ").slice(0, 2).join(" ") : "—"}</small></div>
           ))}
         </div>
         <Note>{ahead.length ? t("cap.ahead", { list: ahead.join(", ") }) : t("cap.allCut")}</Note>
@@ -705,7 +709,7 @@ function PayPage() {
 }
 
 function SlipPage({ id }: { id: string }) {
-  const { book, cat, t, lock, payDays, flash, formKey, refreshBook } = usePhone();
+  const { book, cat, t, lock, payDays, flash, formKey, refreshBook, burst, pulseMotion } = usePhone();
   const run = payDays === 15 ? book.pay_run_15 : book.pay_run;
   const worker = cat.workers.find((item) => item.id === id);
   const row = run.rows.find((item) => item.worker_id === id);
@@ -748,7 +752,8 @@ function SlipPage({ id }: { id: string }) {
           invoice={"slip:" + worker.id}
           state={worker.invoice_status}
           canAdvance={editing}
-          onAdvance={() => advanceInvoice({ subject_type: "wage_slip", subject_id: worker.id }).then(() => refreshBook())}
+          motionStep={burst === "invoice"}
+          onAdvance={() => advanceInvoice({ subject_type: "wage_slip", subject_id: worker.id }).then(() => refreshBook()).then(() => pulseMotion("invoice"))}
         />
       </Card>
       <Card title={t("k.attendance")} sub={range}>
@@ -831,7 +836,7 @@ function BuyersPage() {
 }
 
 function BuyerPage({ id }: { id: string }) {
-  const { book, cat, t, look, lock, flash, refreshBook } = usePhone();
+  const { book, cat, t, look, lock, flash, refreshBook, burst, pulseMotion } = usePhone();
   const buyer = cat.buyers.find((item) => item.id === id);
   if (!buyer) return null;
   const roll = buyerRoll(buyer);
@@ -872,13 +877,13 @@ function BuyerPage({ id }: { id: string }) {
         const advance = agreement.loads.reduce((sum, load) => sum + (load.advance_paise || 0), 0);
         return (
           <Card key={agreement.id} title={t("k.agreement") + " · " + plainRate(agreement.price_paise || 0)} sub={t("v3.agreementSub", { done, all: agreement.trucks })}>
-            <div className="meter striped"><span style={{ width: pct + "%" }} /></div>
+            <div className={"meter striped" + (burst === "load" && flash === "load" ? " motion-grow" : "")}><span style={{ width: pct + "%" }} /></div>
             <div className="items">
               {agreement.loads.map((load) => {
                 const bal = loadAmount(load.count, load.price_paise) - (load.advance_paise || 0);
                 const region = cat.regions[0];
                 return (
-                  <div className="item" key={load.id}>
+                  <div className={"item" + (burst === "load" && flash === "load" && load.id === agreement.loads[agreement.loads.length - 1]?.id ? " motion-settle" : "")} key={load.id}>
                     <span className="v">{rupees(loadAmount(load.count, load.price_paise))}</span>
                     <strong>{load.truck_no}</strong>
                     <small>{showDate(load.loaded_on)} · {load.marks} {t("k.marks")}</small>
@@ -899,7 +904,8 @@ function BuyerPage({ id }: { id: string }) {
               invoice={agreement.id}
               state={agreement.invoice_status}
               canAdvance={editing}
-              onAdvance={() => advanceInvoice({ subject_type: "agreement", subject_id: agreement.id }).then(() => refreshBook())}
+              motionStep={burst === "invoice"}
+              onAdvance={() => advanceInvoice({ subject_type: "agreement", subject_id: agreement.id }).then(() => refreshBook()).then(() => pulseMotion("invoice"))}
             />
           </Card>
         );

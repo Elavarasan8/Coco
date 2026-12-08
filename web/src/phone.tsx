@@ -69,6 +69,13 @@ export interface Phone {
   failSave: (error: unknown) => Promise<void>;
   payDays: 10 | 15;
   setPayDays: (days: 10 | 15) => void;
+  reducedMotion: boolean;
+  homePlay: boolean;
+  profitPlay: boolean;
+  chartsDraw: boolean;
+  burst: string | null;
+  pulseMotion: (kind: string) => void;
+  alertsMotion: boolean;
 }
 
 const Ctx = createContext<Phone | null>(null);

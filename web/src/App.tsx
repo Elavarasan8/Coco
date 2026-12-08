@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { beginMotionVisit, useReducedMotion } from "./motion";
 import { acquireLock, ApiFail, dropLock, forgot, loadBook, loadInsights, openSample, signIn, signOut as endSession, type Book, type Catalog, type DayBook, type InsightSection } from "./api";
 import { LanguageProvider, translate, type Lang } from "./i18n";
 import { groveSrc, Ic, logoSrc, LOGOS, THEMES } from "./icons";
@@ -48,8 +49,24 @@ export function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [formKey, setFormKey] = useState(0);
   const [payDays, setPayDays] = useState<10 | 15>(10);
+  const [viewNav, setViewNav] = useState<"" | "fwd" | "back">("");
+  const [homePlayActive, setHomePlayActive] = useState(false);
+  const [chartsDraw, setChartsDraw] = useState(false);
+  const [profitEpoch, setProfitEpoch] = useState(0);
+  const [burst, setBurst] = useState<string | null>(null);
+  const [alertsMotion, setAlertsMotion] = useState(false);
+  const homePlayedRef = useRef(false);
+  const chartsPlayedRef = useRef(false);
+  const alertsPlayedRef = useRef(false);
+  const reducedMotion = useReducedMotion();
 
   const t = (key: string, vars?: Record<string, string | number>) => translate(lang, key, vars);
+
+  function pulseMotion(kind: string) {
+    if (reducedMotion) return;
+    setBurst(kind);
+    window.setTimeout(() => setBurst(null), 650);
+  }
   const mark = logoSrc(logo);
 
   useEffect(() => {
@@ -120,10 +137,39 @@ export function App() {
       setStack([]);
       setSheet(null);
       window.scrollTo(0, 0);
+      beginMotionVisit();
+      homePlayedRef.current = false;
+      chartsPlayedRef.current = false;
+      alertsPlayedRef.current = false;
+      setHomePlayActive(false);
+      setChartsDraw(false);
+      setProfitEpoch(0);
     } catch {
       setError(t("login.error"));
     }
   }
+
+  useEffect(() => {
+    if (!book || reducedMotion) return;
+    if (tab === "home" && segs.home === "overview" && !detail && !homePlayedRef.current) {
+      homePlayedRef.current = true;
+      setHomePlayActive(true);
+      const id = window.setTimeout(() => setHomePlayActive(false), 1200);
+      return () => window.clearTimeout(id);
+    }
+    return undefined;
+  }, [book, tab, segs.home, detail, reducedMotion]);
+
+  useEffect(() => {
+    if (!book || reducedMotion) return;
+    if (tab === "home" && segs.home === "charts" && !chartsPlayedRef.current) {
+      chartsPlayedRef.current = true;
+      setChartsDraw(true);
+      const id = window.setTimeout(() => setChartsDraw(false), 900);
+      return () => window.clearTimeout(id);
+    }
+    return undefined;
+  }, [book, tab, segs.home, reducedMotion]);
 
   async function refreshBook() {
     const [nextBook, nextCat, nextDay] = await loadBook();
@@ -157,6 +203,7 @@ export function App() {
       detail,
       setSeg: (nextTab: TabName, seg: string) => {
         void releaseLock();
+        setViewNav("");
         setSegs((current) => ({ ...current, [nextTab]: seg }));
         setDetail(null);
         setSheet(null);
@@ -164,6 +211,7 @@ export function App() {
       },
       goTab: (next: TabName) => {
         void releaseLock();
+        setViewNav("");
         setStack([]);
         setDetail(null);
         setTab(next);
@@ -173,6 +221,7 @@ export function App() {
       },
       open: (kind: "farm" | "farmer" | "slip" | "buyer", id: string) => {
         void releaseLock();
+        setViewNav(reducedMotion ? "" : "fwd");
         setStack((current) => [...current, { tab, segs, detail, y: window.scrollY }]);
         setDetail({ kind, id });
         if (kind === "farm" || kind === "farmer") setTab("farms");
@@ -180,9 +229,11 @@ export function App() {
         if (kind === "buyer") setTab("buyers");
         setSheet(null);
         window.scrollTo(0, 0);
+        window.setTimeout(() => setViewNav(""), 280);
       },
       back: () => {
         void releaseLock();
+        setViewNav(reducedMotion ? "" : "back");
         setStack((current) => {
           const next = current.slice();
           const was = next.pop();
@@ -195,16 +246,27 @@ export function App() {
           return next;
         });
         setSheet(null);
+        window.setTimeout(() => setViewNav(""), 280);
       },
       sheet,
       explain,
       openSheet: (next: SheetName, key?: string) => {
+        if (next === "alerts" && !reducedMotion && !alertsPlayedRef.current) {
+          alertsPlayedRef.current = true;
+          setAlertsMotion(true);
+          window.setTimeout(() => setAlertsMotion(false), 400);
+        }
         setSheet(next);
         setExplain(key || null);
       },
       closeSheet: () => { setSheet(null); setExplain(null); },
       heroMonths,
-      setHeroMonths,
+      setHeroMonths: (next: 6 | 12) => {
+        setHeroMonths((current) => {
+          if (current !== next) setProfitEpoch((epoch) => epoch + 1);
+          return next;
+        });
+      },
       span,
       setSpan,
       mapFarm,
@@ -249,6 +311,7 @@ export function App() {
         setLock(null);
         setFlash(kind);
         await refreshBook();
+        if (kind === "load" || kind === "cycle") pulseMotion(kind === "cycle" ? "harvest" : kind);
       },
       failSave: async (error: unknown) => {
         if (!(error instanceof ApiFail) || error.status !== 409) return;
@@ -259,6 +322,13 @@ export function App() {
       },
       payDays,
       setPayDays,
+      reducedMotion,
+      homePlay: homePlayActive,
+      profitPlay: homePlayActive || profitEpoch > 0,
+      chartsDraw,
+      burst,
+      pulseMotion,
+      alertsMotion,
       signOut: () => {
         void releaseLock();
         endSession().catch(() => undefined);
@@ -270,7 +340,7 @@ export function App() {
         window.scrollTo(0, 0);
       },
     };
-  }, [lang, book, cat, day, insights, tab, segs, detail, sheet, explain, heroMonths, span, mapFarm, mapCluster, q, look, logo, theme, mark, stack, lock, flash, notice, formKey, payDays]);
+  }, [lang, book, cat, day, insights, tab, segs, detail, sheet, explain, heroMonths, span, mapFarm, mapCluster, q, look, logo, theme, mark, stack, lock, flash, notice, formKey, payDays, reducedMotion, homePlayActive, chartsDraw, profitEpoch, burst, alertsMotion]);
 
   let crumb = "";
   if (book && cat) {
@@ -343,7 +413,12 @@ export function App() {
               <button className="rb" type="button" id="find" aria-label={t("v2.search")} onClick={() => phone.openSheet("more")}><Ic name="search" /></button>
               <button className="rb" type="button" id="gear" aria-label={t("v3.settings")} onClick={() => phone.openSheet("settings")}><Ic name="gear" /></button>
             </header>
-            <main id="view" data-page={pageKey} tabIndex={-1}>
+            <main
+              id="view"
+              className={[viewNav, homePlayActive ? "play" : ""].filter(Boolean).join(" ") || undefined}
+              data-page={pageKey}
+              tabIndex={-1}
+            >
               {notice ? <div className="banner">{notice}</div> : null}
               <Screen />
             </main>

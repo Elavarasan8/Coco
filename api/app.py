@@ -1416,6 +1416,245 @@ def create_field_user(con, user, body: dict) -> tuple[int, dict]:
     return 201, {"id": user_id, "role": "field", "name": name}
 
 
+INVOICE_STEPS = ("estimate", "sent", "paid")
+
+
+def agreement_balance_paise(con: sqlite3.Connection, agreement_id: str) -> int:
+    row = con.execute(
+        """
+        SELECT COALESCE(SUM(count * price_paise), 0) AS sales,
+               COALESCE(SUM(advance_paise), 0) AS advance
+        FROM load
+        WHERE agreement_id = ?
+        """,
+        (agreement_id,),
+    ).fetchone()
+    return int(row["sales"]) - int(row["advance"])
+
+
+def agreement_has_loads(con: sqlite3.Connection, agreement_id: str) -> bool:
+    row = con.execute("SELECT 1 FROM load WHERE agreement_id = ? LIMIT 1", (agreement_id,)).fetchone()
+    return row is not None
+
+
+def invoice_status_row(
+    con: sqlite3.Connection, business_id: str, subject_type: str, subject_id: str
+) -> tuple[str, int]:
+    stored = con.execute(
+        """
+        SELECT status, version FROM invoice_step
+        WHERE business_id = ? AND subject_type = ? AND subject_id = ?
+        """,
+        (business_id, subject_type, subject_id),
+    ).fetchone()
+    if stored is not None:
+        return str(stored["status"]), int(stored["version"])
+    if subject_type == "wage_slip":
+        return "estimate", 1
+    if not agreement_has_loads(con, subject_id):
+        return "estimate", 1
+    if agreement_balance_paise(con, subject_id) <= 0:
+        return "paid", 1
+    return "sent", 1
+
+
+def catalog_shares(con: sqlite3.Connection, business_id: str) -> dict:
+    shares: dict = {}
+    for row in con.execute(
+        """
+        SELECT subject_type, subject_id, channel, phone, body, sent_at
+        FROM share_message
+        WHERE business_id = ?
+        ORDER BY sent_at DESC, id DESC
+        """,
+        (business_id,),
+    ):
+        key = f"{row['subject_type']}:{row['subject_id']}"
+        if key not in shares:
+            shares[key] = {
+                "channel": row["channel"],
+                "phone": row["phone"],
+                "body": row["body"],
+                "sent_at": row["sent_at"],
+            }
+    return shares
+
+
+def buyer_balance_paise(con: sqlite3.Connection, business_id: str, buyer_id: str) -> int:
+    total = 0
+    for row in con.execute(
+        "SELECT id FROM sale_agreement WHERE business_id = ? AND buyer_id = ?",
+        (business_id, buyer_id),
+    ):
+        total += agreement_balance_paise(con, row["id"])
+    return total
+
+
+def post_share(con: sqlite3.Connection, user: sqlite3.Row, body: dict) -> tuple[int, dict]:
+    channel = body.get("channel")
+    subject_type = body.get("subject_type")
+    subject_id = need_text(body, "subject_id")
+    if channel not in {"sms", "whatsapp"}:
+        raise ApiError(422, "k.need")
+    if subject_type not in {"buyer", "wage_slip"}:
+        raise ApiError(422, "k.need")
+    bid = user["business_id"]
+    phone = ""
+    message = ""
+    if subject_type == "buyer":
+        buyer = con.execute(
+            "SELECT * FROM buyer WHERE id = ? AND business_id = ?",
+            (subject_id, bid),
+        ).fetchone()
+        if buyer is None:
+            raise ApiError(404, "not_found")
+        broker = con.execute(
+            "SELECT phone FROM broker WHERE buyer_id = ?",
+            (subject_id,),
+        ).fetchone()
+        phone = (broker["phone"] if broker and broker["phone"] else buyer["contact"]) or ""
+        balance = buyer_balance_paise(con, bid, subject_id)
+        message = f"Balance due {book.format_rupees(balance)} from {buyer['name']}."
+    else:
+        worker = con.execute(
+            "SELECT * FROM worker WHERE id = ? AND business_id = ?",
+            (subject_id, bid),
+        ).fetchone()
+        if worker is None:
+            raise ApiError(404, "not_found")
+        phone = worker["phone"] or ""
+        figures = book.compute(con, bid)
+        run = figures["pay_run"]
+        row = next((item for item in run["rows"] if item["worker_id"] == subject_id), None)
+        if row is None:
+            raise ApiError(404, "not_found")
+        message = f"Pay amount {book.format_rupees(int(row['net_paise']))} for {worker['name']}."
+    phone = str(phone).strip()
+    if not phone:
+        raise ApiError(422, "k.need")
+    share_id = new_id("shr")
+    stamp = now_iso()
+    with transaction(con):
+        con.execute(
+            """
+            INSERT INTO share_message (
+              id, business_id, channel, subject_type, subject_id, phone, body, sent_at,
+              version, created_at, created_by, updated_at, updated_by
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
+            """,
+            (
+                share_id,
+                bid,
+                channel,
+                subject_type,
+                subject_id,
+                phone,
+                message,
+                stamp,
+                stamp,
+                user["id"],
+                stamp,
+                user["id"],
+            ),
+        )
+        audit(
+            con,
+            user,
+            "share",
+            "share_message",
+            share_id,
+            1,
+            None,
+            {"channel": channel, "subject_type": subject_type, "subject_id": subject_id},
+        )
+    return 201, {
+        "id": share_id,
+        "channel": channel,
+        "subject_type": subject_type,
+        "subject_id": subject_id,
+        "phone": phone,
+        "body": message,
+        "sent_at": stamp,
+    }
+
+
+def advance_invoice_step(con: sqlite3.Connection, user: sqlite3.Row, body: dict) -> tuple[int, dict]:
+    subject_type = body.get("subject_type")
+    subject_id = need_text(body, "subject_id")
+    if subject_type not in {"wage_slip", "agreement"}:
+        raise ApiError(422, "k.need")
+    bid = user["business_id"]
+    if subject_type == "wage_slip":
+        open_lock(con, user, "pay")
+        if con.execute(
+            "SELECT 1 FROM worker WHERE id = ? AND business_id = ?",
+            (subject_id, bid),
+        ).fetchone() is None:
+            raise ApiError(404, "not_found")
+    else:
+        open_lock(con, user, "buyer", "agreement_id", subject_id)
+        if con.execute(
+            "SELECT 1 FROM sale_agreement WHERE id = ? AND business_id = ?",
+            (subject_id, bid),
+        ).fetchone() is None:
+            raise ApiError(404, "not_found")
+    status, version = invoice_status_row(con, bid, subject_type, subject_id)
+    at = INVOICE_STEPS.index(status)
+    if at >= len(INVOICE_STEPS) - 1:
+        raise ApiError(422, "k.need")
+    next_status = INVOICE_STEPS[at + 1]
+    stamp = now_iso()
+    with transaction(con):
+        stored = con.execute(
+            """
+            SELECT id, version FROM invoice_step
+            WHERE business_id = ? AND subject_type = ? AND subject_id = ?
+            """,
+            (bid, subject_type, subject_id),
+        ).fetchone()
+        if stored is None:
+            step_id = new_id("inv")
+            con.execute(
+                """
+                INSERT INTO invoice_step (
+                  id, business_id, subject_type, subject_id, status, version,
+                  created_at, created_by, updated_at, updated_by
+                ) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
+                """,
+                (step_id, bid, subject_type, subject_id, next_status, stamp, user["id"], stamp, user["id"]),
+            )
+            entity_id = step_id
+            next_version = 1
+        else:
+            entity_id = stored["id"]
+            next_version = int(stored["version"]) + 1
+            bump(
+                con,
+                """
+                UPDATE invoice_step
+                SET status = ?, version = ?, updated_at = ?, updated_by = ?
+                WHERE id = ? AND version = ?
+                """,
+                (next_status, next_version, stamp, user["id"], entity_id, int(stored["version"])),
+            )
+        audit(
+            con,
+            user,
+            "update",
+            "invoice_step",
+            entity_id,
+            next_version,
+            {"status": status},
+            {"status": next_status},
+        )
+    return 200, {
+        "subject_type": subject_type,
+        "subject_id": subject_id,
+        "status": next_status,
+        "version": next_version,
+    }
+
+
 def _int(value) -> int:
     return int(value or 0)
 
@@ -1606,6 +1845,9 @@ def catalog(con: sqlite3.Connection, user: sqlite3.Row) -> dict:
             item["rate_paise"] = _int(row["rate_paise"])
             item["qty_10"] = _int(row["qty_10"])
             item["qty_15"] = _int(row["qty_15"])
+        inv_status, inv_version = invoice_status_row(con, bid, "wage_slip", row["id"])
+        item["invoice_status"] = inv_status
+        item["invoice_version"] = inv_version
         workers.append(item)
 
     attendance = [
@@ -1683,6 +1925,7 @@ def catalog(con: sqlite3.Connection, user: sqlite3.Row) -> dict:
                         "loaded_on": load["loaded_on"],
                     }
                 )
+            inv_status, inv_version = invoice_status_row(con, bid, "agreement", ag["id"])
             agreements.append(
                 {
                     "id": ag["id"],
@@ -1690,6 +1933,8 @@ def catalog(con: sqlite3.Connection, user: sqlite3.Row) -> dict:
                     "ends_on": ag["ends_on"],
                     "price_paise": _int(ag["price_paise"]) if owner else None,
                     "loads": loads,
+                    "invoice_status": inv_status,
+                    "invoice_version": inv_version,
                 }
             )
         buyers.append(
@@ -1769,6 +2014,7 @@ def catalog(con: sqlite3.Connection, user: sqlite3.Row) -> dict:
         "buyers": buyers,
         "truck_spend": truck,
         "wage_posts": wages,
+        "shares": catalog_shares(con, bid),
     }
 
 
@@ -1973,6 +2219,14 @@ def route(
 
     if method == "POST" and parts == ["users"]:
         status, payload = create_field_user(con, user, body)
+        return status, extra, payload
+
+    if method == "POST" and parts == ["share"]:
+        status, payload = post_share(con, user, body)
+        return status, extra, payload
+
+    if method == "POST" and parts == ["invoice-steps", "advance"]:
+        status, payload = advance_invoice_step(con, user, body)
         return status, extra, payload
 
     if method == "POST" and parts == ["locks"]:

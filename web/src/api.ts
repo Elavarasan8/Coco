@@ -216,6 +216,8 @@ export interface Catalog {
     rate_paise?: number;
     qty_10?: number;
     qty_15?: number;
+    invoice_status: string;
+    invoice_version: number;
   }[];
   attendance: { worker_id: string; day: string; absent: number }[];
   advances: { worker_id: string; given_on: string; amount_paise: number; mode: string; open: number }[];
@@ -253,10 +255,27 @@ export interface Catalog {
         advance_paise: number | null;
         loaded_on: string;
       }[];
+      invoice_status: string;
+      invoice_version: number;
     }[];
   }[];
   truck_spend: { id: string; spent_on: string; truck_no: string; note: string; amount_paise: number; in_feed: number }[];
   wage_posts: { posted_on: string; amount_paise: number; kind: string; label: string; in_feed: number; worker_id: string | null }[];
+  shares: Record<string, ShareRow>;
+}
+
+export interface ShareRow {
+  channel: string;
+  phone: string;
+  body: string;
+  sent_at: string;
+}
+
+export interface InvoiceStep {
+  subject_type: string;
+  subject_id: string;
+  status: string;
+  version: number;
 }
 
 export interface DayBook {
@@ -401,4 +420,15 @@ export function saveLoad(agreementId: string, version: number, body: { truck_no:
     headers: writeHeaders(version),
     body: JSON.stringify(body),
   });
+}
+
+export function postShare(body: { channel: "sms" | "whatsapp"; subject_type: "buyer" | "wage_slip"; subject_id: string }) {
+  return call<ShareRow & { id: string; subject_type: string; subject_id: string }>("/share", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function advanceInvoice(body: { subject_type: "wage_slip" | "agreement"; subject_id: string }) {
+  return call<InvoiceStep>("/invoice-steps/advance", { method: "POST", body: JSON.stringify(body) });
 }

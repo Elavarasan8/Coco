@@ -4,6 +4,7 @@ import { AttendEditor, EditingBand, HarvestForm, HeaderLock, LoadForm, PaymentFo
 import { LineChart } from "./chart";
 import { Ic, truckSrc } from "./icons";
 import { Av, BarRow, Card, Initial, Kpi, Li, Note, Path, Phead, Pill, Row, Rows, Seg, Sms, Sum, Tag, Utabs } from "./ui";
+import { advanceInvoice } from "./api";
 import { eachDay, genderKey, methodKey, num, plainRate, roleKey, rupees, rupeesDec, shareText, showDate, signed } from "./format";
 import { agreedTrucks, bookFarm, buyerRoll, catFarm, farmerOf, feedOf, loadedTrucks, loadAmount, timing } from "./model";
 import { OwnerInsightCard, OwnerInsightRows } from "./owner";
@@ -704,7 +705,7 @@ function PayPage() {
 }
 
 function SlipPage({ id }: { id: string }) {
-  const { book, cat, t, lock, payDays, flash, formKey } = usePhone();
+  const { book, cat, t, lock, payDays, flash, formKey, refreshBook } = usePhone();
   const run = payDays === 15 ? book.pay_run_15 : book.pay_run;
   const worker = cat.workers.find((item) => item.id === id);
   const row = run.rows.find((item) => item.worker_id === id);
@@ -735,8 +736,21 @@ function SlipPage({ id }: { id: string }) {
           <Li label={t("k.account")} value={worker.bank + " · " + worker.account} kind="aside" />
         </Sum>
       </Card>
-      <Sms phone={worker.phone} message={t("sms.pay", { name: worker.name, amount: rupees(row.net_paise) })} />
-      <Card title={t("k.invoice")}><Path invoice={"slip:" + worker.id} /></Card>
+      <Sms
+        phone={worker.phone}
+        message={t("sms.pay", { name: worker.name, amount: rupees(row.net_paise) })}
+        subjectType="wage_slip"
+        subjectId={worker.id}
+        share={cat.shares?.["wage_slip:" + worker.id]}
+      />
+      <Card title={t("k.invoice")}>
+        <Path
+          invoice={"slip:" + worker.id}
+          state={worker.invoice_status}
+          canAdvance={editing}
+          onAdvance={() => advanceInvoice({ subject_type: "wage_slip", subject_id: worker.id }).then(() => refreshBook())}
+        />
+      </Card>
       <Card title={t("k.attendance")} sub={range}>
         {flash === "attendance" ? <p className="saved">{t("k.saved")}</p> : null}
         {editing ? <AttendEditor key={formKey} workerId={worker.id} dates={dates} /> : (
@@ -817,7 +831,7 @@ function BuyersPage() {
 }
 
 function BuyerPage({ id }: { id: string }) {
-  const { book, cat, t, look, lock, flash } = usePhone();
+  const { book, cat, t, look, lock, flash, refreshBook } = usePhone();
   const buyer = cat.buyers.find((item) => item.id === id);
   if (!buyer) return null;
   const roll = buyerRoll(buyer);
@@ -832,7 +846,13 @@ function BuyerPage({ id }: { id: string }) {
       <div className="kpis">
         <Kpi className="lime wide nocols" icon="buyers" label={t("recon.buyerShort")} value={rupees(roll.balance)} sub={t("v2.buyerSub", { amt: rupees(roll.amount), adv: rupees(roll.advance) })} />
       </div>
-      <Sms phone={phone} message={t("sms.buyer", { name: buyer.name, amount: rupees(roll.balance) })} />
+      <Sms
+        phone={phone}
+        message={t("sms.buyer", { name: buyer.name, amount: rupees(roll.balance) })}
+        subjectType="buyer"
+        subjectId={buyer.id}
+        share={cat.shares?.["buyer:" + buyer.id]}
+      />
       <Card title={t("k.contact")} sub={t("v3.contactSub")}>
         <Sum>
           <Li label={t("k.contact")} value={buyer.contact} />
@@ -875,7 +895,12 @@ function BuyerPage({ id }: { id: string }) {
               <div className="hot"><small>{t("k.balance")}</small><strong>{rupees(sales - advance)}</strong></div>
             </div>
             <Note>{t("cap.marks")}</Note>
-            <Path invoice={agreement.id} state={agreement.loads.length ? (sales - advance <= 0 ? "paid" : "sent") : "estimate"} />
+            <Path
+              invoice={agreement.id}
+              state={agreement.invoice_status}
+              canAdvance={editing}
+              onAdvance={() => advanceInvoice({ subject_type: "agreement", subject_id: agreement.id }).then(() => refreshBook())}
+            />
           </Card>
         );
       })}

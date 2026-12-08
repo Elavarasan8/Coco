@@ -26,6 +26,8 @@ const ICON: Record<string, string> = {
   info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><path d="M12 7.5v.5"/>',
   wallet: '<path d="M4 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M4 7V6a2 2 0 0 1 2-2h10"/><path d="M15.5 13.5h1.5"/>',
   sms: '<path d="M4 5h16v11H9l-5 4z"/>',
+  whatsapp: '<path d="M12 3C7 3 3 6.8 3 11.2c0 1.6.5 3.1 1.3 4.4L3 21l5.6-1.4C9.8 20.2 10.9 20.5 12 20.5c5 0 9-3.8 9-8.3S17 3 12 3z"/>',
+  check: '<path d="M5 13l4 4L19 7"/>',
   out: '<path d="M10 4H5v16h5"/><path d="m14 8 4 4-4 4"/><path d="M18 12H9"/>',
 };
 

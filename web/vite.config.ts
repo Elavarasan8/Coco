@@ -23,6 +23,8 @@ export default defineConfig({
       "/insights": api,
       "/explain": api,
       "/stock-counts": api,
+      "/share": api,
+      "/invoice-steps": api,
     },
   },
   preview: {
@@ -43,6 +45,8 @@ export default defineConfig({
       "/insights": api,
       "/explain": api,
       "/stock-counts": api,
+      "/share": api,
+      "/invoice-steps": api,
     },
   },
 });

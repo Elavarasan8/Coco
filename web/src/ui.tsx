@@ -1,4 +1,6 @@
+import { useState } from "react";
 import type { ReactNode } from "react";
+import { postShare, type ShareRow } from "./api";
 import { Ic } from "./icons";
 import { usePhone, type TabName } from "./phone";
 
@@ -119,49 +121,40 @@ export function Kpi({ label, value, unit, sub, icon, tone, className, explain, i
   return <div className={"kpi" + (className ? " " + className : "")} id={id}>{inner}</div>;
 }
 
-export function Sum({ children }: { children: ReactNode }) {
-  return <ul className="sum">{children}</ul>;
-}
-
-export function Li({ label, value, kind }: { label: ReactNode; value: ReactNode; kind?: string }) {
-  return <li className={kind || undefined}><span>{label}</span><span>{value}</span></li>;
+export function Seg({ children, active, onClick }: { children: ReactNode; active?: boolean; onClick?: () => void }) {
+  if (onClick) return <button className={"seg" + (active ? " on" : "")} type="button" onClick={onClick}>{children}</button>;
+  return <span className={"seg" + (active ? " on" : "")}>{children}</span>;
 }
 
 export function Note({ children }: { children: ReactNode }) {
   return <p className="note">{children}</p>;
 }
 
-export function Seg({ value, options, onChange, className }: {
-  value: string | number;
-  options: { value: string | number; label: ReactNode }[];
-  onChange: (value: string | number) => void;
-  className?: string;
-}) {
+export function Sum({ children }: { children: ReactNode }) {
+  return <div className="sum">{children}</div>;
+}
+
+export function Li({ label, value, kind }: { label: ReactNode; value: ReactNode; kind?: string }) {
   return (
-    <div className={"seg " + (className || "")} role="group">
-      {options.map((option) => (
-        <button key={String(option.value)} type="button" aria-pressed={String(value) === String(option.value)} onClick={() => onChange(option.value)}>
-          {option.label}
-        </button>
-      ))}
+    <div className={"li" + (kind ? " " + kind : "")}>
+      <span>{label}</span>
+      <span>{value}</span>
     </div>
   );
 }
 
-export function BarRow({ name, value, pct, neg, lead, explain, tag }: {
-  name: ReactNode;
+export function BarRow({ label, value, pct, cls, neg, explain }: {
+  label: ReactNode;
   value: ReactNode;
   pct: number;
+  cls?: string;
   neg?: boolean;
-  lead?: boolean;
   explain?: string;
-  tag?: ReactNode;
 }) {
   const { openSheet } = usePhone();
-  const cls = neg ? "neg" : lead ? "lead" : "";
   const inner = (
     <>
-      <span className="hd"><strong>{name}{tag}</strong></span>
+      <span className="lbl">{label}</span>
       <span className="ln">
         <span className={"bar " + cls}><b style={{ width: Math.max(0, Math.min(100, pct)).toFixed(1) + "%" }} /></span>
         <span className={"val" + (neg ? " neg" : "")}>{value}</span>
@@ -172,34 +165,94 @@ export function BarRow({ name, value, pct, neg, lead, explain, tag }: {
   return <div className="bar-row">{inner}</div>;
 }
 
-export function Path({ invoice, state = "estimate" }: { invoice: string; state?: string }) {
+export function Path({
+  invoice,
+  state = "estimate",
+  canAdvance,
+  onAdvance,
+}: {
+  invoice: string;
+  state?: string;
+  canAdvance?: boolean;
+  onAdvance?: () => void;
+}) {
   const { t } = usePhone();
   const steps = ["estimate", "sent", "paid"];
   const at = Math.max(0, steps.indexOf(state));
+  const next = at < steps.length - 1;
   return (
     <>
       <div className="path" data-invoice-path={invoice} data-invoice-state={steps[at]}>
-        {steps.map((step, i) => (
-          <span key={step} className={"step" + (i === at ? " on" : "") + (i < at ? " done" : "")}>
-            <span className="n">{i + 1}</span>
-            <span>{t("inv." + step)}</span>
-          </span>
-        ))}
+        {steps.map((step, i) => {
+          const cls = "step" + (i === at ? " on" : "") + (i < at ? " done" : "");
+          if (canAdvance && i === at && next && onAdvance) {
+            return (
+              <button key={step} type="button" className={cls} onClick={onAdvance} aria-label={t("inv." + step)}>
+                <span className="n">{i + 1}</span>
+                <span>{t("inv." + step)}</span>
+              </button>
+            );
+          }
+          return (
+            <span key={step} className={cls}>
+              <span className="n">{i + 1}</span>
+              <span>{t("inv." + step)}</span>
+            </span>
+          );
+        })}
       </div>
       <Note>{t("inv.path")}</Note>
     </>
   );
 }
 
-export function Sms({ phone, message }: { phone: string; message: string }) {
-  const { t } = usePhone();
+export function Sms({
+  phone,
+  message,
+  subjectType,
+  subjectId,
+  share,
+}: {
+  phone: string;
+  message: string;
+  subjectType: "buyer" | "wage_slip";
+  subjectId: string;
+  share?: ShareRow | null;
+}) {
+  const { t, refreshBook } = usePhone();
+  const [busy, setBusy] = useState("");
+  const dial = phone.trim();
+  async function send(channel: "sms" | "whatsapp") {
+    if (!dial || busy) return;
+    setBusy(channel);
+    try {
+      await postShare({ channel, subject_type: subjectType, subject_id: subjectId });
+      await refreshBook();
+    } catch {
+      /* share refused */
+    } finally {
+      setBusy("");
+    }
+  }
+  const bubble = share ? (
+    <div className="sms-sent" data-share-sent="1">
+      <p className="to">{share.phone} · {share.channel === "whatsapp" ? t("k.whatsapp") : t("k.sms")}</p>
+      <p>{share.body}</p>
+      <span className="saved"><Ic name="check" /> {t("k.saved")}</span>
+    </div>
+  ) : null;
   return (
     <div className="sms-box">
-      <button className="sms-btn" type="button">
+      <button className="sms-btn" type="button" disabled={!dial || Boolean(busy)} onClick={() => void send("sms")}>
         <Ic name="sms" />
         <span>{t("k.sms")}</span>
       </button>
+      <button className="sms-btn" type="button" disabled={!dial || Boolean(busy)} onClick={() => void send("whatsapp")} style={{ marginTop: 8 }}>
+        <Ic name="whatsapp" />
+        <span>{t("k.whatsapp")}</span>
+      </button>
       <p className="caption">{phone} · {message}</p>
+      {bubble}
     </div>
   );
 }

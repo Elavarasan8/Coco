@@ -95,6 +95,8 @@ def main() -> int:
         assert_readings(owner)
         assert_field(owner)
         reset(db_path)
+        assert_share_invoice(owner, db_path)
+        reset(db_path)
         assert_edit_lock(owner)
         reset(db_path)
         assert_idempotency(owner)
@@ -159,6 +161,78 @@ def assert_book(db_path: Path, body: dict) -> None:
     print(f"cost_per_nut\t₹{body['cost_per_nut_rupees']}")
     print(f"nuts_per_tree\tvellalore {per['vellalore']}\taliyar {per['aliyar']}\tpattukkottai {per['pattukkottai']}")
     print(f"cash_15\t{body['cash_15']['cash_paise']} paise")
+
+
+def assert_share_invoice(owner: Client, db_path: Path) -> None:
+    status, cat = owner.request("GET", "/catalog")
+    eq("catalog_status", status, 200)
+    kovai = next(b for b in cat["buyers"] if b["id"] == "kovai")
+    ag20 = next(a for a in kovai["agreements"] if a["id"] == "ag-20")
+    noyyal = next(b for b in cat["buyers"] if b["id"] == "noyyal")
+    ag_noy = next(a for a in noyyal["agreements"] if a["id"] == "ag-noyyal")
+    arun = next(w for w in cat["workers"] if w["id"] == "arun")
+    eq("kovai_invoice_path", ag20["invoice_status"], "sent")
+    eq("noyyal_invoice_path", ag_noy["invoice_status"], "paid")
+    eq("arun_slip_estimate", arun["invoice_status"], "estimate")
+
+    status, share_sms = owner.request(
+        "POST",
+        "/share",
+        {"channel": "sms", "subject_type": "buyer", "subject_id": "kovai"},
+    )
+    eq("share_sms_status", status, 201)
+    eq("share_sms_body_prefix", share_sms["body"].startswith("Balance due "), True)
+
+    status, share_wa = owner.request(
+        "POST",
+        "/share",
+        {"channel": "whatsapp", "subject_type": "wage_slip", "subject_id": "arun"},
+    )
+    eq("share_whatsapp_status", status, 201)
+    eq("share_wa_body_prefix", share_wa["body"].startswith("Pay amount "), True)
+
+    status, cat2 = owner.request("GET", "/catalog")
+    eq("share_row_buyer", cat2["shares"].get("buyer:kovai", {}).get("channel"), "sms")
+    eq("share_row_slip", cat2["shares"].get("wage_slip:arun", {}).get("channel"), "whatsapp")
+
+    con = sqlite3.connect(db_path)
+    con.execute("UPDATE worker SET phone = '' WHERE id = 'murugan'")
+    con.commit()
+    con.close()
+    status, _ = owner.request(
+        "POST",
+        "/share",
+        {"channel": "sms", "subject_type": "wage_slip", "subject_id": "murugan"},
+    )
+    eq("share_no_phone", status, 422)
+
+    status, _ = owner.request(
+        "POST",
+        "/invoice-steps/advance",
+        {"subject_type": "agreement", "subject_id": "ag-20"},
+    )
+    eq("invoice_advance_no_lock", status, 409)
+
+    lock(owner, {"scope": "buyer", "agreement_id": "ag-20"})
+    status, advanced = owner.request(
+        "POST",
+        "/invoice-steps/advance",
+        {"subject_type": "agreement", "subject_id": "ag-20"},
+    )
+    eq("invoice_advance_status", status, 200)
+    eq("kovai_now_paid", advanced["status"], "paid")
+
+    lock(owner, {"scope": "pay"})
+    status, slip_adv = owner.request(
+        "POST",
+        "/invoice-steps/advance",
+        {"subject_type": "wage_slip", "subject_id": "arun"},
+    )
+    eq("slip_advance_status", status, 200)
+    eq("arun_now_sent", slip_adv["status"], "sent")
+
+    status, body = owner.request("GET", "/book")
+    eq("profit_after_share_path", body["profit_paise"], 7600000)
 
 
 def assert_readings(owner: Client) -> None:

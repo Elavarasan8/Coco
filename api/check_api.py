@@ -92,6 +92,7 @@ def main() -> int:
         eq("book_status", status, 200)
         assert_book(db_path, body)
         assert_day_book(owner)
+        assert_readings(owner)
         assert_field(owner)
         reset(db_path)
         assert_edit_lock(owner)
@@ -158,6 +159,20 @@ def assert_book(db_path: Path, body: dict) -> None:
     print(f"cost_per_nut\t₹{body['cost_per_nut_rupees']}")
     print(f"nuts_per_tree\tvellalore {per['vellalore']}\taliyar {per['aliyar']}\tpattukkottai {per['pattukkottai']}")
     print(f"cash_15\t{body['cash_15']['cash_paise']} paise")
+
+
+def assert_readings(owner: Client) -> None:
+    status, overview = owner.request("GET", "/insights/overview")
+    eq("insights_overview", status, 200)
+    eq("insights_overview_rows", len(overview.get("rows", [])) >= 8, True)
+    eq("insights_cash_row", any(row.get("label_key") == "owner.row.cash15" for row in overview["rows"]), True)
+    status, explain = owner.request("GET", "/explain?key=profit")
+    eq("explain_profit", status, 200)
+    eq("explain_profit_lines", len(explain.get("lines", [])) >= 4, True)
+    eq("explain_profit_figure", explain.get("figure_paise"), 7600000)
+    status, cash = owner.request("GET", "/explain?key=cash")
+    eq("explain_cash", status, 200)
+    eq("explain_cash_figure", cash.get("figure_paise"), 2300000)
 
 
 def assert_day_book(owner: Client) -> None:

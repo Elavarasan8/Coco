@@ -6,6 +6,8 @@ import { Ic, truckSrc } from "./icons";
 import { Av, BarRow, Card, Initial, Kpi, Li, Note, Path, Phead, Pill, Row, Rows, Seg, Sms, Sum, Tag, Utabs } from "./ui";
 import { eachDay, genderKey, methodKey, num, plainRate, roleKey, rupees, rupeesDec, shareText, showDate, signed } from "./format";
 import { agreedTrucks, bookFarm, buyerRoll, catFarm, farmerOf, feedOf, loadedTrucks, loadAmount, timing } from "./model";
+import { OwnerInsightCard, OwnerInsightRows } from "./owner";
+import { StockCountForm } from "./edit";
 
 function farmCount(n: number, t: (k: string) => string) {
   return n + " " + (n === 1 ? t("k.farmOne") : t("k.farmMany"));
@@ -122,11 +124,7 @@ function HomePage() {
           <Kpi className={book.dependence.warn ? "warn" : "lime"} tone={book.dependence.warn ? "warn" : "ok"} explain="buyer" icon="buyers" label={t("owner.row.buyerDepend")} value={book.dependence.share} sub={book.dependence.name || ""} />
           <Kpi className={book.renewal.stop > 0 ? "warn" : "okish"} tone={book.renewal.stop > 0 ? "warn" : "ok"} explain="renew" icon="farms" label={t("owner.row.renewScore")} value={book.renewal.renew + "/" + cat.farms.length} sub={book.renewal.stop + " " + t("k.terminate")} />
         </div>
-        <Rows>
-          <Row explain="cost" title={t("owner.row.nutCost")} amt={rupeesDec(book.cost_per_nut_paise)} amtCls="mut" />
-          <Row explain="cash" title={t("owner.row.cash15")} amt={rupees(book.cash_15.cash_paise)} amtCls="get" />
-          <Row explain="day" title={t("owner.row.dayBook")} sub={[rupees(day.cash_out_paise) + " " + t("method.By hand") + " · " + rupees(day.bank_out_paise) + " " + t("method.Bank")]} />
-        </Rows>
+        <OwnerInsightRows section="overview" />
       </section>
       <Card title={t("v3.health")} sub={t("v3.healthSub")}>
         <div className="health">
@@ -144,12 +142,16 @@ function HomePage() {
           </ul>
         </div>
         <h3 className="sub-h">{t("v3.nextUp")}</h3>
-        <Rows>
-          {book.alerts.slice(0, 3).map((item) => (
-            <Row key={item.kind} lead={<Av icon={item.kind === "late_harvest" ? "harvest" : item.kind === "stock_truck" ? "stock" : "bank"} tone="warn" />} title={item.kind === "late_harvest" ? t("alert.late") : item.kind === "farmer_payment" ? t("alert.farmer") : item.kind === "buyer_balance" ? t("alert.buyer") : item.kind === "stock_truck" ? t("alert.stock") : t("alert.pay")} sub={[item.name || ""]} onClick={() => phone.openSheet("alerts")} />
-          ))}
-        </Rows>
-        {book.alerts.length > 3 ? <button className="btn wide" type="button" onClick={() => phone.openSheet("alerts")}>{t("v3.allAlerts")} · {book.alerts.length}</button> : null}
+        {book.alerts.length === 0 ? <Note>{t("v3.nothing")}</Note> : (
+          <>
+            <Rows>
+              {book.alerts.slice(0, 3).map((item) => (
+                <Row key={item.kind} lead={<Av icon={item.kind === "late_harvest" ? "harvest" : item.kind === "stock_truck" ? "stock" : "bank"} tone="warn" />} title={item.kind === "late_harvest" ? t("alert.late") : item.kind === "farmer_payment" ? t("alert.farmer") : item.kind === "buyer_balance" ? t("alert.buyer") : item.kind === "stock_truck" ? t("alert.stock") : t("alert.pay")} sub={[item.name || ""]} onClick={() => phone.openSheet("alerts")} />
+              ))}
+            </Rows>
+            {book.alerts.length > 3 ? <button className="btn wide" type="button" onClick={() => phone.openSheet("alerts")}>{t("v3.allAlerts")} · {book.alerts.length}</button> : null}
+          </>
+        )}
       </Card>
       <div className="kpis">
         <Kpi id="stock-total" className="lime wide" explain="stock" icon="stock" label={t("k.onHand")} value={num(book.stock_nuts)} unit={t("k.nutsWord")} tone="ok" sub={num(book.available_nuts) + " " + t("k.available") + " · " + num(book.promised_nuts) + " " + t("k.committed")} extra={<span className="cols" aria-hidden="true">{book.farms.map((farm) => <i key={farm.id} className={farm.stock_nuts === stockMax ? "top" : undefined} style={{ height: Math.max(8, Math.round(farm.stock_nuts / stockMax * 100)) + "%" }} />)}</span>} />
@@ -182,9 +184,8 @@ function HomePage() {
           ))}
         </Rows>
       </Card>
-      <Card title={t("owner.insight.stock")} sub={t("owner.ins.stock", { left: num(book.stock_nuts), promised: num(book.promised_nuts) })}>
-        <p className="kicker">{t("owner.sec.stock")}</p>
-      </Card>
+      <OwnerInsightCard section="stock" />
+      <StockCountForm />
       <section className="card ai" id="ai-insights">
         <header className="card-h"><div><h2>{t("ai.label")}</h2></div><Pill kind="lime">{t("v3.aiPill")}</Pill></header>
         <ol>
@@ -356,6 +357,7 @@ function LeasePage() {
           ))}
         </Rows>
       </Card>
+      <OwnerInsightCard section="farms" />
     </>
   );
 }
@@ -441,6 +443,7 @@ function HarvestPage() {
           </Card>
         );
       })}
+      <OwnerInsightCard section="harvest" />
     </>
   );
 }
@@ -695,6 +698,7 @@ function PayPage() {
           })}
         </Sum>
       </Card>
+      <OwnerInsightCard section="pay" />
     </>
   );
 }
@@ -799,9 +803,7 @@ function BuyersPage() {
         <Kpi className="lime wide nocols" explain="buyer" icon="buyers" label={t("v2.getFrom")} value={rupees(book.buyer_balance_paise)} tone="ok" sub={t("v2.buyerSub", { amt: rupees(amount), adv: rupees(advance) })} />
         <Kpi id="stock-on-hand" explain="stock" icon="stock" label={t("k.onHand")} value={num(book.stock_nuts)} unit={t("k.nutsWord")} sub={t("v2.stockSub", { h: num(book.harvested_nuts), l: num(book.loaded_nuts) })} />
       </div>
-      <Card title={t("owner.insight.buyers")} sub={t("owner.ins.buyers", { buyer: book.dependence.name || "", share: book.dependence.share, aged: rupees(book.buyer_balance_paise) })}>
-        <p className="kicker">{t("owner.sec.buyers")}</p>
-      </Card>
+      <OwnerInsightCard section="buyers" />
       <Card title={t("v3.directory")} sub={t("recon.buyerShort")}>
         <Rows>
           {rolls.map(({ buyer, balance, loads }) => (
@@ -898,9 +900,7 @@ function MarketPage() {
     <>
       <BuyersHead />
       <Kpi className="lime wide" explain="buyer" icon="market" label={t("v2.getFrom")} value={rupees(book.buyer_balance_paise)} tone="ok" />
-      <Card title={t("owner.insight.market")} sub={t("owner.ins.market", { avg: String(Math.round(avg / 100)), mkt: String(Math.round(market / 100)) })}>
-        <p className="kicker">{t("owner.sec.market")}</p>
-      </Card>
+      <OwnerInsightCard section="market" />
       <Note>{t("market.lede")}</Note>
       {cat.regions.map((region) => {
         const names = cat.farms.filter((farm) => farm.region_id === region.id).map((farm) => farm.name).join(" · ");

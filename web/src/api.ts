@@ -116,6 +116,31 @@ export interface Book {
   pay_run_15: PayRun;
   renewal: { renew: number; stop: number; renegotiate: number };
   alerts: AlertRow[];
+  week: { from: string; through: string; in_paise: number; out_paise: number };
+  due_7: { farm_id: string; due_on: string; amount_paise: number }[];
+}
+
+export interface InsightSection {
+  section: string;
+  summary_key: string;
+  summary_args: Record<string, string | number>;
+  rows: { label_key: string; value: string }[];
+}
+
+export interface ExplainLine {
+  label_key: string;
+  value_paise?: number | null;
+  value_text?: string | null;
+  kind?: string | null;
+}
+
+export interface ExplainPayload {
+  key: string;
+  title_key: string;
+  figure_paise: number | null;
+  figure_text: string | null;
+  figure_kind: "money" | "nuts" | "text";
+  lines: ExplainLine[];
 }
 
 export interface Installment {
@@ -304,6 +329,27 @@ export function signOut() {
 
 export function loadBook() {
   return Promise.all([call<Book>("/book"), call<Catalog>("/catalog"), call<DayBook>("/day-book")]);
+}
+
+const INSIGHT_SECTIONS = ["overview", "farms", "harvest", "pay", "buyers", "market", "stock"] as const;
+
+export async function loadInsights() {
+  const rows = await Promise.all(
+    INSIGHT_SECTIONS.map(async (section) => [section, await call<InsightSection>("/insights/" + section)] as const),
+  );
+  return Object.fromEntries(rows) as Record<(typeof INSIGHT_SECTIONS)[number], InsightSection>;
+}
+
+export function fetchExplain(key: string) {
+  return call<ExplainPayload>("/explain?key=" + encodeURIComponent(key));
+}
+
+export function saveStockCount(body: { counted_on: string; nuts: number; farm_id?: string | null }) {
+  return call<{ id: string; nuts: number }>("/stock-counts", {
+    method: "POST",
+    headers: { "Idempotency-Key": crypto.randomUUID() },
+    body: JSON.stringify(body),
+  });
 }
 
 export function acquireLock(body: Record<string, string | number>) {

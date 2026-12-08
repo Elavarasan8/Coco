@@ -1,8 +1,10 @@
+import { useEffect, useState } from "react";
+import { fetchExplain, type ExplainPayload } from "./api";
 import { Ic } from "./icons";
 import { usePhone } from "./phone";
+import { num, rupees, rupeesDec, showDate, signed } from "./format";
+import { farmerOf } from "./model";
 import { Av, Li, Note, Sum } from "./ui";
-import { num, rupees, rupeesDec, shareText, showDate, signed } from "./format";
-import { bookFarm, buyerRoll, farmerOf } from "./model";
 
 export function Sheets() {
   const phone = usePhone();
@@ -24,6 +26,14 @@ export function Sheets() {
 function Close() {
   const { closeSheet, t } = usePhone();
   return <button className="rb" type="button" onClick={closeSheet} aria-label={t("k.close")}><Ic name="x" /></button>;
+}
+
+function formatPayRange(start?: string, end?: string) {
+  if (!start || !end) return "";
+  return [start, end].map((iso) => {
+    const date = new Date(iso + "T12:00:00");
+    return date.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  }).join("–");
 }
 
 function Alerts() {
@@ -48,10 +58,10 @@ function Alerts() {
             const title = item.kind === "late_harvest" ? t("alert.late") : item.kind === "farmer_payment" ? t("alert.farmer") : item.kind === "buyer_balance" ? t("alert.buyer") : item.kind === "stock_truck" ? t("alert.stock") : t("alert.pay");
             let detail = "";
             if (item.kind === "late_harvest") detail = t("alert.lateDetail", { farm: item.name || "", n: item.cycle_n || "", days: item.days ?? "" });
-            if (item.kind === "farmer_payment") detail = t("alert.farmerDetail", { farm: item.name || "", date: showDate(item.due_on), amount: rupees(item.amount_paise || 0) });
+            if (item.kind === "farmer_payment") detail = t("alert.farmerDetail", { farm: item.name || "", date: item.due_on ? showDate(item.due_on) : "", amount: rupees(item.amount_paise || 0) });
             if (item.kind === "buyer_balance") detail = t("alert.buyerDetail", { name: item.name || "", amount: rupees(item.amount_paise || 0) });
             if (item.kind === "stock_truck") detail = t("alert.stockDetail", { nuts: num(item.stock_nuts || 0), truck: num(item.truck_size || 0) });
-            if (item.kind === "pay_ready") detail = t("alert.payDetail", { range: t("range10"), amount: rupees(item.net_paise || 0) });
+            if (item.kind === "pay_ready") detail = t("alert.payDetail", { range: formatPayRange(item.start, item.end), amount: rupees(item.net_paise || 0) });
             return (
               <button key={i} type="button" className="alert" onClick={() => openAlert(item.kind, item.farm_id || item.buyer_id)}>
                 <Av icon={icon} tone={tone} />
@@ -190,121 +200,57 @@ function Settings() {
   );
 }
 
+function figureOf(data: ExplainPayload, t: (key: string) => string) {
+  if (data.figure_kind === "nuts") return num(Number(data.figure_text || 0));
+  if (data.figure_kind === "text") return data.figure_text || "";
+  if (data.figure_paise == null) return "—";
+  if (data.key.startsWith("m:") && data.figure_paise === 0) return "—";
+  if (data.key === "cost" || data.title_key === "k.nutCost") return rupeesDec(data.figure_paise);
+  if (data.key.startsWith("m:")) return signed(data.figure_paise);
+  return rupees(data.figure_paise);
+}
+
+function lineValue(line: ExplainPayload["lines"][number], t: (key: string) => string) {
+  if (line.value_text != null) return line.value_text;
+  if (line.value_paise == null) return "";
+  const paise = line.value_paise;
+  if (line.label_key === "k.nutCost") return rupeesDec(Math.abs(paise));
+  if (paise < 0) return "− " + rupees(-paise);
+  return rupees(paise);
+}
+
 function Explain({ k }: { k: string }) {
-  const { book, cat, t, day } = usePhone();
-  let title = t("k.profit");
-  let figure = rupees(book.profit_paise);
-  const lines: { label: string; value: string; kind?: string }[] = [];
-  const push = (label: string, value: string, kind?: string) => lines.push({ label, value, kind });
-  if (k === "profit") {
-    push(t("k.earn"), rupees(book.nut_sales_paise));
-    push(t("recon.lease"), "− " + rupees(book.lease_paid_paise));
-    push(t("k.wages"), "− " + rupees(book.wages_paise));
-    push(t("k.truckSpend"), "− " + rupees(book.truck_spend_paise));
-    push(t("k.profit"), rupees(book.profit_paise), "sum");
-  } else if (k === "due") {
-    title = t("v2.giveTo");
-    figure = rupees(book.farmer_due_paise);
-    push(t("k.contract"), rupees(book.contract_paise));
-    push(t("k.paid"), rupees(book.lease_paid_paise));
-    push(t("k.balance"), rupees(book.farmer_due_paise), "sum");
-  } else if (k === "earn") {
-    title = t("k.earn");
-    figure = rupees(book.nut_sales_paise);
-    push(t("k.nuts"), num(book.harvested_nuts));
-    push(t("k.earn"), rupees(book.nut_sales_paise), "sum");
-  } else if (k === "buyer") {
-    title = t("v2.getFrom");
-    figure = rupees(book.buyer_balance_paise);
-    cat.buyers.forEach((buyer) => {
-      const roll = buyerRoll(buyer);
-      push(buyer.name, rupees(roll.balance));
-    });
-  } else if (k === "wages") {
-    title = t("k.wages");
-    figure = rupees(book.wages_paise);
-    push(t("k.wages"), rupees(book.wages_paise), "sum");
-    push(t("k.advance"), rupees(book.open_advance_paise));
-  } else if (k === "truck") {
-    title = t("k.truckSpend");
-    figure = rupees(book.truck_spend_paise);
-    cat.truck_spend.forEach((spend) => push(showDate(spend.spent_on) + " · " + spend.truck_no, rupees(spend.amount_paise)));
-  } else if (k === "stock") {
-    title = t("k.onHand");
-    figure = num(book.stock_nuts);
-    push(t("k.nuts"), num(book.harvested_nuts));
-    push(t("k.loaded"), num(book.loaded_nuts));
-    push(t("k.onHand"), num(book.stock_nuts), "sum");
-    push(t("k.available"), num(book.available_nuts));
-    push(t("k.committed"), num(book.promised_nuts));
-  } else if (k === "cost") {
-    title = t("k.nutCost");
-    figure = rupeesDec(book.cost_per_nut_paise);
-    push(t("k.lease"), rupees(book.lease_paid_paise));
-    push(t("k.wages"), rupees(book.wages_paise));
-    push(t("k.truckSpend"), rupees(book.truck_spend_paise));
-    push(t("k.nuts"), num(book.harvested_nuts));
-    push(t("k.nutCost"), rupeesDec(book.cost_per_nut_paise), "sum");
-  } else if (k === "cash") {
-    title = t("owner.row.cash15");
-    figure = rupees(book.cash_15.cash_paise);
-    push(t("v2.toGet"), rupees(book.cash_15.collect_paise));
-    push(t("v2.giveTo"), rupees(book.cash_15.pay_farmers_paise));
-    push(t("k.wages"), rupees(book.cash_15.pay_wages_paise));
-    push(t("owner.row.cash15"), rupees(book.cash_15.cash_paise), "sum");
-  } else if (k === "renew") {
-    title = t("owner.row.renewScore");
-    figure = book.renewal.renew + "/" + cat.farms.length;
-    push(t("k.renew"), String(book.renewal.renew));
-    push(t("k.terminate"), String(book.renewal.stop));
-  } else if (k.startsWith("m:")) {
-    const name = k.slice(2);
-    const month = book.months.find((row) => row.name === name);
-    title = t("mo." + name);
-    figure = month && month.profit_paise ? signed(month.profit_paise) : "—";
-    if (month) {
-      push(t("k.earn"), rupees(month.sales));
-      push(t("recon.lease"), rupees(month.lease));
-      push(t("k.wages"), rupees(month.wages));
-      push(t("k.truckSpend"), rupees(month.truck));
-      push(t("k.profit"), month.profit_paise ? signed(month.profit_paise) : "—", "sum");
-    }
-  } else if (k.startsWith("stk:") || k.startsWith("nut:") || k.startsWith("fm:")) {
-    const id = k.slice(k.indexOf(":") + 1);
-    const farm = bookFarm(book, id);
-    title = farm?.name || id;
-    figure = k.startsWith("nut:") ? (farm?.nuts_per_tree || "") : rupees(farm?.profit_paise || 0);
-    if (k.startsWith("stk:") && farm) figure = num(farm.stock_nuts);
-    if (farm) {
-      push(t("k.nuts"), num(farm.harvested_nuts));
-      push(t("k.onHand"), num(farm.stock_nuts));
-      push(t("k.profit"), rupees(farm.profit_paise), "sum");
-    }
-  } else if (k.startsWith("fa:")) {
-    const farmer = book.farmers.find((row) => row.id === k.slice(3));
-    title = farmer?.name || "";
-    figure = rupees(farmer?.profit_paise || 0);
-    if (farmer) push(t("k.profit"), rupees(farmer.profit_paise), "sum");
-  } else if (k.startsWith("by:")) {
-    const buyer = cat.buyers.find((row) => row.id === k.slice(3));
-    const roll = buyer ? buyerRoll(buyer) : null;
-    title = buyer?.name || "";
-    figure = rupees(roll?.balance || 0);
-    if (roll) push(t("k.balance"), rupees(roll.balance), "sum");
-  } else if (k === "day") {
-    title = t("owner.row.dayBook");
-    figure = rupees(day.cash_out_paise + day.bank_out_paise);
-    push(t("method.By hand"), rupees(day.cash_out_paise));
-    push(t("method.Bank"), rupees(day.bank_out_paise));
-  } else {
-    figure = shareText(book.profit_paise, book.nut_sales_paise);
-  }
+  const { t } = usePhone();
+  const [data, setData] = useState<ExplainPayload | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    setData(null);
+    setFailed(false);
+    fetchExplain(k)
+      .then((payload) => { if (!cancelled) setData(payload); })
+      .catch(() => { if (!cancelled) setFailed(true); });
+    return () => { cancelled = true; };
+  }, [k]);
+  if (failed) return <Note>{t("k.need")}</Note>;
+  if (!data) return null;
+  const title = data.title_key.includes(".") ? t(data.title_key) : data.title_key;
+  const figure = figureOf(data, t);
   return (
     <>
       <div className="grab" />
       <header className="sheet-head"><div><h2>{title}</h2><span className="fig">{figure}</span></div><Close /></header>
       <div className="sheet-body">
-        <Sum>{lines.map((line) => <Li key={line.label + line.value} label={line.label} value={line.value} kind={line.kind} />)}</Sum>
+        <Sum>
+          {data.lines.map((line) => (
+            <Li
+              key={line.label_key + String(line.value_paise) + String(line.value_text)}
+              label={line.label_key.includes(".") || line.label_key.startsWith("k.") || line.label_key.startsWith("v2.") || line.label_key.startsWith("recon.") || line.label_key.startsWith("method.") || line.label_key.startsWith("owner.") ? t(line.label_key) : line.label_key}
+              value={lineValue(line, t)}
+              kind={line.kind || undefined}
+            />
+          ))}
+        </Sum>
         {k === "profit" ? <Note>{t("v2.tap")}</Note> : null}
       </div>
     </>

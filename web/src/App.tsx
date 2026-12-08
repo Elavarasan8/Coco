@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
-import { acquireLock, ApiFail, dropLock, forgot, loadBook, openSample, signIn, signOut as endSession, type Book, type Catalog, type DayBook } from "./api";
+import { acquireLock, ApiFail, dropLock, forgot, loadBook, loadInsights, openSample, signIn, signOut as endSession, type Book, type Catalog, type DayBook, type InsightSection } from "./api";
 import { LanguageProvider, translate, type Lang } from "./i18n";
 import { groveSrc, Ic, logoSrc, LOGOS, THEMES } from "./icons";
 import { PhoneProvider, type Detail, type HeldLock, type LockScope, type Segs, type SheetName, type TabName } from "./phone";
@@ -27,6 +27,7 @@ export function App() {
   const [book, setBook] = useState<Book | null>(null);
   const [cat, setCat] = useState<Catalog | null>(null);
   const [day, setDay] = useState<DayBook | null>(null);
+  const [insights, setInsights] = useState<Record<string, InsightSection>>({});
   const [who, setWho] = useState("");
   const [pass, setPass] = useState("");
   const [error, setError] = useState("");
@@ -108,9 +109,11 @@ export function App() {
       const saved = readStored("coconut-lease-lang", ["en", "ta"], "");
       if (!saved && (user.locale === "en" || user.locale === "ta")) setLangState(user.locale);
       const [nextBook, nextCat, nextDay] = await loadBook();
+      const nextInsights = await loadInsights();
       setBook(nextBook);
       setCat(nextCat);
       setDay(nextDay);
+      setInsights(nextInsights);
       setTab("home");
       setSegs(EMPTY_SEGS);
       setDetail(null);
@@ -124,9 +127,11 @@ export function App() {
 
   async function refreshBook() {
     const [nextBook, nextCat, nextDay] = await loadBook();
+    const nextInsights = await loadInsights();
     setBook(nextBook);
     setCat(nextCat);
     setDay(nextDay);
+    setInsights(nextInsights);
   }
 
   async function releaseLock(current: HeldLock | null = lock) {
@@ -145,6 +150,8 @@ export function App() {
       book,
       cat,
       day,
+      insights,
+      refreshBook,
       tab,
       segs,
       detail,
@@ -263,7 +270,7 @@ export function App() {
         window.scrollTo(0, 0);
       },
     };
-  }, [lang, book, cat, day, tab, segs, detail, sheet, explain, heroMonths, span, mapFarm, mapCluster, q, look, logo, theme, mark, stack, lock, flash, notice, formKey, payDays]);
+  }, [lang, book, cat, day, insights, tab, segs, detail, sheet, explain, heroMonths, span, mapFarm, mapCluster, q, look, logo, theme, mark, stack, lock, flash, notice, formKey, payDays]);
 
   let crumb = "";
   if (book && cat) {
@@ -331,7 +338,7 @@ export function App() {
               </button>
               <span className="crumb" id="top-title">{crumb}</span>
               <button className="rb" type="button" id="bell" aria-label={t("alert.bell")} aria-expanded={sheet === "alerts"} onClick={() => phone.openSheet("alerts")}>
-                <Ic name="bell" /><span id="bell-count">{book.alerts.length}</span>
+                <Ic name="bell" />{book.alerts.length > 0 ? <span id="bell-count">{book.alerts.length}</span> : null}
               </button>
               <button className="rb" type="button" id="find" aria-label={t("v2.search")} onClick={() => phone.openSheet("more")}><Ic name="search" /></button>
               <button className="rb" type="button" id="gear" aria-label={t("v3.settings")} onClick={() => phone.openSheet("settings")}><Ic name="gear" /></button>

@@ -20,6 +20,9 @@ export default defineConfig({
       "/harvest-lines": api,
       "/workers": api,
       "/pay-runs": api,
+      "/insights": api,
+      "/explain": api,
+      "/stock-counts": api,
     },
   },
   preview: {
@@ -37,6 +40,9 @@ export default defineConfig({
       "/harvest-lines": api,
       "/workers": api,
       "/pay-runs": api,
+      "/insights": api,
+      "/explain": api,
+      "/stock-counts": api,
     },
   },
 });

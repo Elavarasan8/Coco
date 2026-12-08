@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "calc"))
 
 import book
+import readings
 
 SCOPES = {"farm", "harvest", "pay", "employee", "buyers", "buyer", "market"}
 FIELD_LOCKS = {"pay", "buyer"}
@@ -1771,7 +1772,15 @@ def catalog(con: sqlite3.Connection, user: sqlite3.Row) -> dict:
     }
 
 
-def route(con: sqlite3.Connection, method: str, path: str, headers: dict, body: dict) -> tuple[int, list, dict]:
+def route(
+    con: sqlite3.Connection,
+    method: str,
+    path: str,
+    headers: dict,
+    body: dict,
+    query: dict | None = None,
+) -> tuple[int, list, dict]:
+    query = query or {}
     parts = [part for part in path.split("/") if part]
     extra: list[tuple[str, str]] = []
 
@@ -1833,6 +1842,31 @@ def route(con: sqlite3.Connection, method: str, path: str, headers: dict, body: 
     if method == "GET" and parts == ["day-book"]:
         require_owner(user)
         return 200, extra, day_book(con, user["business_id"])
+
+    if method == "GET" and len(parts) == 2 and parts[0] == "insights":
+        require_owner(user)
+        try:
+            payload = readings.insights(
+                con,
+                user["business_id"],
+                parts[1],
+                query.get("load_id"),
+                day_book(con, user["business_id"]),
+            )
+        except ValueError:
+            raise ApiError(404, "not_found")
+        return 200, extra, payload
+
+    if method == "GET" and parts == ["explain"]:
+        require_owner(user)
+        key = query.get("key", "")
+        if not key:
+            raise ApiError(422, "k.need")
+        try:
+            payload = readings.explain(con, user["business_id"], key, day_book(con, user["business_id"]))
+        except ValueError:
+            raise ApiError(404, "not_found")
+        return 200, extra, payload
 
     if method == "GET" and parts == ["pay-runs", "current"]:
         require_owner(user)
@@ -1991,7 +2025,12 @@ def handle(db_path: str, method: str, target: str, headers: dict, body_bytes: by
     con = connect(db_path)
     try:
         try:
-            return route(con, method, path, lowered, body)
+            query = {}
+            if "?" in target:
+                from urllib.parse import parse_qs
+
+                query = {key: vals[0] for key, vals in parse_qs(target.split("?", 1)[1]).items() if vals}
+            return route(con, method, path, lowered, body, query)
         except ApiError as exc:
             return exc.status, [], exc.payload
         except sqlite3.IntegrityError as exc:

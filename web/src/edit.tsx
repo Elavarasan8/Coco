@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ApiFail, postPayRun, saveAdvanceMode, saveAttendance, saveHarvestLine, saveInstallment, saveLoad } from "./api";
+import { ApiFail, postPayRun, saveAdvanceMode, saveAttendance, saveHarvestLine, saveInstallment, saveLoad, saveStockCount } from "./api";
 import { rupeePaise, toIso } from "./format";
 import { usePhone } from "./phone";
 
@@ -270,5 +270,54 @@ export function AttendEditor({ workerId, dates }: { workerId: string; dates: str
       }}>{t("k.save")}</button>
       <button className="back" type="button" onClick={() => { setError(""); cancelDraft(); }}>{t("k.cancel")}</button>
     </div>
+  );
+}
+
+export function StockCountForm() {
+  const { t, refreshBook, flash, afterSave } = usePhone();
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState("");
+  const [nuts, setNuts] = useState("");
+  const [date, setDate] = useState("");
+  if (!open) {
+    return (
+      <button className="btn wide" type="button" onClick={() => setOpen(true)}>
+        {t("k.edit")} · {t("k.onHand")}
+      </button>
+    );
+  }
+  return (
+    <article className="thick" id="stock-count-form">
+      <h3>{t("owner.insight.stock")}</h3>
+      <form
+        className="form"
+        autoComplete="off"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const counted_on = toIso(date);
+          const whole = Number(nuts.replace(/\D/g, ""));
+          if (!counted_on) { setError("k.badDate"); return; }
+          if (!Number.isInteger(whole) || whole < 0) { setError("k.badNuts"); return; }
+          setError("");
+          saveStockCount({ counted_on, nuts: whole })
+            .then(async () => {
+              await refreshBook();
+              setOpen(false);
+              setNuts("");
+              setDate("");
+              await afterSave("stock");
+            })
+            .catch((err: unknown) => {
+              setError(err instanceof ApiFail ? err.payload.error || "k.need" : "k.need");
+            });
+        }}
+      >
+        {note(error, flash, "stock", t)}
+        <label><span>{t("k.date")}</span><input name="date" value={date} placeholder={t("cap.dateHint")} onChange={(event) => setDate(event.target.value)} /></label>
+        <label><span>{t("k.nuts")}</span><input name="nuts" inputMode="numeric" value={nuts} onChange={(event) => setNuts(event.target.value)} /></label>
+        <button className="primary" type="submit">{t("k.save")}</button>
+        <button className="back" type="button" onClick={() => { setOpen(false); setError(""); }}>{t("k.cancel")}</button>
+      </form>
+    </article>
   );
 }

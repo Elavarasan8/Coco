@@ -1,5 +1,5 @@
 import { createContext, useContext, type ReactNode } from "react";
-import type { Book, Catalog, DayBook } from "./api";
+import type { Book, Catalog, DayBook, InsightSection } from "./api";
 import type { Lang } from "./i18n";
 
 export type TabName = "home" | "farms" | "pay" | "buyers";
@@ -27,6 +27,8 @@ export interface Phone {
   book: Book;
   cat: Catalog;
   day: DayBook;
+  insights: Record<string, InsightSection>;
+  refreshBook: () => Promise<void>;
   tab: TabName;
   segs: Segs;
   detail: Detail;
